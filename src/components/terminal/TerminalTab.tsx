@@ -2,8 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import {
   CaretDown,
   CaretUp,
+  ClipboardText,
+  Copy,
+  CursorText,
   MagnifyingGlass,
   TerminalWindow,
+  Trash,
   WarningCircle,
   X,
 } from "@phosphor-icons/react";
@@ -12,6 +16,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon, type ISearchOptions } from "@xterm/addon-search";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
+import { WebglAddon } from "@xterm/addon-webgl";
 import { ClipboardAddon, type IClipboardProvider } from "@xterm/addon-clipboard";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import "@xterm/xterm/css/xterm.css";
@@ -20,7 +25,7 @@ import { replayTerminalBuffer, useTerminalSessionStore } from "../../state/termi
 import type { Tab } from "../../state/tabsStore";
 import { useActiveWorktree } from "../../state/workspaceStore";
 import { useUiStore } from "../../state/uiStore";
-import { buildTerminalFontFamily } from "../../design/terminalPrefs";
+import { resolveTerminalFontFamily } from "../../design/terminalPrefs";
 import { isMac } from "../../design/platform";
 import styles from "./TerminalTab.module.css";
 
@@ -39,6 +44,20 @@ const clipboardProvider: IClipboardProvider = {
   readText: () => "",
   writeText: (_selection, text) => navigator.clipboard.writeText(text),
 };
+
+/** Converts the `file://host/path` payload of an OSC 7 sequence into a
+ * local filesystem path, or null if it isn't one. Strips the leading slash
+ * a Windows drive path gains from URL parsing (`/C:/Users/…`). */
+function fileUrlToPath(data: string): string | null {
+  if (!data.startsWith("file://")) return null;
+  try {
+    let path = decodeURIComponent(new URL(data).pathname);
+    if (/^\/[A-Za-z]:/.test(path)) path = path.slice(1);
+    return path || null;
+  } catch {
+    return null;
+  }
+}
 
 const SEARCH_DECORATIONS: NonNullable<ISearchOptions["decorations"]> = {
   matchBackground: "#2d3348",
@@ -96,6 +115,14 @@ export function TerminalTab({ tab, active }: { tab: Tab; active: boolean }) {
   const [spawnError, setSpawnError] = useState<string | null>(null);
   const refitRef = useRef<(() => void) | null>(null);
   const termRef = useRef<Terminal | null>(null);
+  const webglRef = useRef<WebglAddon | null>(null);
+  // The working directory the *shell* reports via OSC 7 shell integration,
+  // when the user's shell emits it (fish does; many zsh/bash setups do once
+  // configured). Preferred over the tab's spawn cwd so the header tracks
+  // `cd` the way a native terminal's title does.
+  const [liveCwd, setLiveCwd] = useState<string | null>(null);
+  // Right-click menu position, in viewport coordinates, or null when closed.
+  const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null);
 
   const fontSize = useUiStore((s) => s.terminalFontSize);
   const fontFamily = useUiStore((s) => s.terminalFontFamily);
@@ -121,7 +148,7 @@ export function TerminalTab({ tab, active }: { tab: Tab; active: boolean }) {
     // sync via `term.options` instead.
     const prefs = useUiStore.getState();
     const term = new Terminal({
-      fontFamily: buildTerminalFontFamily(prefs.terminalFontFamily),
+      fontFamily: resolveTerminalFontFamily(prefs.terminalFontFamily),
       fontSize: prefs.terminalFontSize,
       fontWeight: "500",
       fontWeightBold: "700",
@@ -131,6 +158,9 @@ export function TerminalTab({ tab, active }: { tab: Tab; active: boolean }) {
       cursorBlink: prefs.terminalCursorBlink,
       cursorStyle: prefs.terminalCursorStyle,
       scrollback: prefs.terminalScrollback,
+      // Matches the host terminal's default of leaving Option to compose
+      // characters rather than acting as Meta.
+      macOptionIsMeta: false,
       allowProposedApi: true,
     });
     termRef.current = term;
@@ -220,6 +250,39 @@ export function TerminalTab({ tab, active }: { tab: Tab; active: boolean }) {
     term.open(container);
     fitAddon.fit();
 
+    // GPU-accelerated rendering, which is what makes scrolling and heavy
+    // output feel like a native terminal. Some WebKitGTK/remote-desktop
+    // setups can't create a WebGL context; when that happens the addon
+    // reports a context loss and xterm.js falls back to its DOM renderer,
+    // so attempting this unconditionally is safe.
+    try {
+      const webgl = new WebglAddon();
+      webgl.onContextLoss(() => webgl.dispose());
+      term.loadAddon(webgl);
+      webglRef.current = webgl;
+    } catch {
+      // DOM renderer fallback — nothing to do.
+    }
+
+    // OSC 7 is the shell telling the terminal its current directory — the
+    // same mechanism a native terminal uses to keep its title in sync with
+    // `cd`. Only shells configured to emit it do; nothing breaks when they
+    // don't, and `liveCwd` simply stays null.
+    const cwdHandler = term.parser.registerOscHandler(7, (data) => {
+      const path = fileUrlToPath(data);
+      if (path) setLiveCwd(path);
+      return true;
+    });
+
+    // Copy-on-select, when enabled in Settings → Terminal. Read live from
+    // the store so toggling the preference doesn't require reopening the
+    // terminal.
+    const selectionHandler = term.onSelectionChange(() => {
+      if (!useUiStore.getState().terminalCopyOnSelect) return;
+      const selection = term.getSelection();
+      if (selection) void navigator.clipboard.writeText(selection);
+    });
+
     const existing = useTerminalSessionStore.getState().byTerminalId[tab.id];
     replayTerminalBuffer(tab.id, (bytes) => term.write(bytes));
 
@@ -286,6 +349,14 @@ export function TerminalTab({ tab, active }: { tab: Tab; active: boolean }) {
       if (frame != null) cancelAnimationFrame(frame);
       onData.dispose();
       onSearchResults.dispose();
+      cwdHandler.dispose();
+      selectionHandler.dispose();
+      try {
+        webglRef.current?.dispose();
+      } catch {
+        // Already disposed by `term.dispose()` below.
+      }
+      webglRef.current = null;
       resizeObserver.disconnect();
       term.dispose();
       termRef.current = null;
@@ -309,7 +380,7 @@ export function TerminalTab({ tab, active }: { tab: Tab; active: boolean }) {
   useEffect(() => {
     const term = termRef.current;
     if (!term) return;
-    term.options.fontFamily = buildTerminalFontFamily(fontFamily);
+    term.options.fontFamily = resolveTerminalFontFamily(fontFamily);
     term.options.fontSize = fontSize;
     term.options.lineHeight = lineHeight;
     term.options.cursorStyle = cursorStyle;
@@ -331,6 +402,15 @@ export function TerminalTab({ tab, active }: { tab: Tab; active: boolean }) {
     if (searchOpen) searchInputRef.current?.focus();
   }, [searchOpen]);
 
+  useEffect(() => {
+    if (!menuPos) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenuPos(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [menuPos]);
+
   const closeSearch = () => {
     searchAddonRef.current?.clearDecorations();
     setSearchOpen(false);
@@ -347,6 +427,39 @@ export function TerminalTab({ tab, active }: { tab: Tab; active: boolean }) {
     else addon.findPrevious(query, options);
   };
 
+  // A native-terminal-style right-click menu. Without one, right-clicking a
+  // terminal does nothing at all, which reads as broken to anyone used to
+  // gnome-terminal / Windows Terminal / iTerm.
+  const openContextMenu = (event: React.MouseEvent) => {
+    event.preventDefault();
+    setMenuPos({ x: event.clientX, y: event.clientY });
+  };
+
+  const copySelection = () => {
+    const selection = termRef.current?.getSelection();
+    if (selection) void navigator.clipboard.writeText(selection);
+    setMenuPos(null);
+  };
+
+  const pasteClipboard = () => {
+    void navigator.clipboard.readText().then((text) => {
+      if (text) termRef.current?.paste(text);
+    });
+    setMenuPos(null);
+  };
+
+  const selectAll = () => {
+    termRef.current?.selectAll();
+    setMenuPos(null);
+  };
+
+  const clearTerminal = () => {
+    termRef.current?.clear();
+    setMenuPos(null);
+  };
+
+  const currentCwd = liveCwd ?? tab.initialCwd ?? tab.worktreeRoot;
+
   return (
     <div className={styles.tab}>
       <div className={styles.header}>
@@ -358,8 +471,8 @@ export function TerminalTab({ tab, active }: { tab: Tab; active: boolean }) {
         <span className={styles.branch} title={activeWorktree?.branch ?? tab.title}>
           {activeWorktree?.branch ?? tab.title}
         </span>
-        <span className={styles.path} title={tab.initialCwd ?? tab.worktreeRoot}>
-          {tab.initialCwd ?? tab.worktreeRoot}
+        <span className={styles.path} title={currentCwd}>
+          {currentCwd}
         </span>
       </div>
       {spawnError && (
@@ -368,7 +481,7 @@ export function TerminalTab({ tab, active }: { tab: Tab; active: boolean }) {
           <span>Couldn't start a shell: {spawnError}</span>
         </div>
       )}
-      <div className={styles.body}>
+      <div className={styles.body} onContextMenu={openContextMenu}>
         <div className={styles.terminalMount} ref={containerRef} />
         {searchOpen && (
           <div className={styles.searchBar}>
@@ -426,6 +539,34 @@ export function TerminalTab({ tab, active }: { tab: Tab; active: boolean }) {
               <X size={13} />
             </button>
           </div>
+        )}
+        {menuPos && (
+          <>
+            <div className={styles.menuBackdrop} onMouseDown={() => setMenuPos(null)} />
+            <div
+              className={styles.contextMenu}
+              style={{ left: menuPos.x, top: menuPos.y }}
+              role="menu"
+            >
+              <button type="button" className={styles.contextItem} onClick={copySelection}>
+                <Copy size={14} />
+                <span>Copy</span>
+              </button>
+              <button type="button" className={styles.contextItem} onClick={pasteClipboard}>
+                <ClipboardText size={14} />
+                <span>Paste</span>
+              </button>
+              <button type="button" className={styles.contextItem} onClick={selectAll}>
+                <CursorText size={14} />
+                <span>Select All</span>
+              </button>
+              <div className={styles.contextDivider} />
+              <button type="button" className={styles.contextItem} onClick={clearTerminal}>
+                <Trash size={14} />
+                <span>Clear</span>
+              </button>
+            </div>
+          </>
         )}
       </div>
     </div>

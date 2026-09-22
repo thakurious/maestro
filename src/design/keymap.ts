@@ -102,12 +102,6 @@ export const KEYBINDING_ACTIONS: KeybindingAction[] = [
     group: "Navigation",
     defaultCombo: "alt+shift+f8",
   },
-  {
-    id: "composer.focus",
-    label: "Focus Chat Composer",
-    group: "Navigation",
-    defaultCombo: "mod+shift+j",
-  },
   { id: "tab.closeOthers", label: "Close Other Tabs", group: "General", defaultCombo: "mod+alt+t" },
   {
     id: "tab.reopenClosed",

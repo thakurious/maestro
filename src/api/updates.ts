@@ -14,7 +14,7 @@ export type RevertEvent =
   | { type: "done"; success: boolean; error: string | null };
 
 /** Thin, typed wrapper around the update-related Tauri command surface —
- * same pattern as `workspaceApi`/`agentsApi`. Checking/downloading/
+ * same pattern as `workspaceApi`. Checking/downloading/
  * installing the *latest* version doesn't go through here at all — that's
  * `@tauri-apps/plugin-updater`'s own JS API, called directly from
  * `AboutPane.tsx`. */

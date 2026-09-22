@@ -21,7 +21,7 @@ const { useTabsStore, startTabsPolling } = await import("./tabsStore");
 function session(id: string, overrides: Partial<ManagedProcess> = {}): ManagedProcess {
   return {
     id,
-    kind: "agent",
+    kind: "terminal",
     label: id,
     detail: null,
     worktreeId: "wt",
@@ -29,8 +29,7 @@ function session(id: string, overrides: Partial<ManagedProcess> = {}): ManagedPr
     tabId: id,
     pid: null,
     startedAtMs: 0,
-    status: "idle",
-    agentKind: "cursorAgent",
+    status: "running",
     ...overrides,
   };
 }
@@ -59,8 +58,8 @@ describe("tabsStore live session list", () => {
    * poll tick to reach the dock. */
   it("applies a renamed session the moment it is pushed", () => {
     const stop = startTabsPolling();
-    pushFrame([session("run-1", { label: "Cursor Agent" })]);
-    expect(useTabsStore.getState().sessions[0].label).toBe("Cursor Agent");
+    pushFrame([session("run-1", { label: "zsh" })]);
+    expect(useTabsStore.getState().sessions[0].label).toBe("zsh");
 
     pushFrame([session("run-1", { label: "payment-fix", status: "running" })]);
     expect(useTabsStore.getState().sessions[0]).toMatchObject({

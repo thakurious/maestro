@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import {
   ArrowCounterClockwise,
   ArrowsClockwise,
@@ -11,18 +10,13 @@ import {
   Check,
   Minus,
   Plus,
-  Sparkle,
   WarningCircle,
 } from "@phosphor-icons/react";
 import { useTabsStore, diffTabId } from "../../state/tabsStore";
 import { useUiStore } from "../../state/uiStore";
 import { useActiveWorktree } from "../../state/workspaceStore";
 import { useScmStore } from "../../state/scmStore";
-import { useReadyAgentKinds } from "../../state/agentAvailabilityStore";
-import { agentsApi } from "../../api/agents";
 import { gitApi } from "../../api/git";
-import { AGENT_DISPLAY_NAME } from "../../types/agent";
-import type { AgentKind } from "../../types/agent";
 import { relativeTime } from "../../design/relativeTime";
 import { isMac } from "../../design/platform";
 import { iconForFile } from "../explorer/fileIcons";
@@ -31,7 +25,6 @@ import { ICON_SIZE } from "../../design/iconSize";
 import { FileTree } from "../explorer/FileTree";
 import { SearchPanel } from "../search/SearchPanel";
 import { ProblemsPanel } from "../problems/ProblemsPanel";
-import { AgentChangesPanel } from "../agent/AgentChangesPanel";
 import { ScmContextMenu } from "./ScmContextMenu";
 import { ScmErrorCard } from "./ScmErrorCard";
 import type {
@@ -131,95 +124,6 @@ function FileRow({ entry, kind, active, onOpen, onStage, onUnstage, onDiscard }:
   );
 }
 
-/** "Generate with AI" split-button — the concrete cross-feature use case
- * that motivated centralizing agent availability
- * (`agentAvailabilityStore`): draft a commit message from the staged
- * diff using whichever CLI is ready, or a specifically picked one via
- * the caret. See `commands/agents.rs::generate_commit_message`. */
-function GenerateCommitMessageButton({
-  worktreeRoot,
-  onGenerated,
-}: {
-  worktreeRoot: string;
-  onGenerated: (message: string) => void;
-}) {
-  const readyKinds = useReadyAgentKinds();
-  const [generating, setGenerating] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  if (readyKinds.length === 0) return null;
-
-  async function generate(kind: AgentKind) {
-    setGenerating(true);
-    setError(null);
-    try {
-      const message = await agentsApi.generateCommitMessage(kind, worktreeRoot);
-      onGenerated(message);
-    } catch (err) {
-      setError(String(err));
-    } finally {
-      setGenerating(false);
-    }
-  }
-
-  return (
-    <div style={{ display: "flex", alignItems: "center" }} title={error ?? undefined}>
-      <div
-        onClick={() => !generating && void generate(readyKinds[0])}
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: "0.25rem",
-          padding: "0.125rem 0.375rem",
-          borderRadius: "var(--radius-sm)",
-          cursor: generating ? "default" : "pointer",
-          fontSize: "var(--text-2xs)",
-          color: error ? "var(--red)" : "var(--text-mute)",
-        }}
-      >
-        <Sparkle size={12} className={generating ? "mo-spin" : undefined} />
-        {generating ? "Generating…" : "Generate with AI"}
-      </div>
-      {readyKinds.length > 1 && (
-        <DropdownMenu.Root>
-          <DropdownMenu.Trigger asChild>
-            <div style={{ padding: "0.125rem", cursor: "pointer", color: "var(--text-mute)" }}>
-              <CaretDown size={9} />
-            </div>
-          </DropdownMenu.Trigger>
-          <DropdownMenu.Portal>
-            <DropdownMenu.Content
-              className="mo-glass"
-              align="end"
-              sideOffset={4}
-              style={{
-                padding: "0.25rem",
-                borderRadius: "var(--radius-lg)",
-                border: "1px solid var(--border-2)",
-              }}
-            >
-              {readyKinds.map((kind) => (
-                <DropdownMenu.Item
-                  key={kind}
-                  onSelect={() => void generate(kind)}
-                  style={{
-                    padding: "0.375rem 0.625rem",
-                    borderRadius: "var(--radius-md)",
-                    cursor: "pointer",
-                    fontSize: "var(--text-sm)",
-                  }}
-                >
-                  {AGENT_DISPLAY_NAME[kind]}
-                </DropdownMenu.Item>
-              ))}
-            </DropdownMenu.Content>
-          </DropdownMenu.Portal>
-        </DropdownMenu.Root>
-      )}
-    </div>
-  );
-}
-
 function CommitBox() {
   const [message, setMessage] = useState("");
   const status = useScmStore((s) => s.status);
@@ -269,14 +173,6 @@ function CommitBox() {
             font: "inherit",
           }}
         />
-        {activeWorktree && (
-          <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "0.125rem" }}>
-            <GenerateCommitMessageButton
-              worktreeRoot={activeWorktree.path}
-              onGenerated={setMessage}
-            />
-          </div>
-        )}
       </div>
       {error && <ScmErrorCard key={`${error.code}:${error.title}`} error={error} />}
       <div className={styles.scmActions}>
@@ -994,7 +890,6 @@ export function ExplorerSidebar() {
   if (!rightSidebarOpen) return null;
 
   if (sidebarView === "scm") return <ScmView />;
-  if (sidebarView === "agentChanges") return <AgentChangesPanel key={activeWorktree?.id} />;
   // Keyed on the active worktree so switching worktrees remounts
   // HistoryView fresh — resets its local expand/files-cache state without
   // needing a setState-in-effect to do it.

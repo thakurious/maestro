@@ -4,24 +4,20 @@ import { useTabsStore, type Tab } from "../../state/tabsStore";
 import { usePaneSlotStore } from "../../state/paneSlotStore";
 import styles from "./TabHost.module.css";
 
-/* Both are lazy for bundle reasons, matching `PaneView`'s treatment of
- * `MonacoHost`/`DiffView`. `TerminalTab` in particular drags in `@xterm/xterm`
- * plus `xterm.css` — roughly 250 KB of JS and the single largest block of
- * the eager stylesheet — none of which the app shell needs to reach first
- * paint (docs/PERFORMANCE_AUDIT.md §1.4). */
-const AgentTab = lazy(() =>
-  import("../agent/AgentTab").then((module) => ({ default: module.AgentTab })),
-);
+/* `TerminalTab` is lazy for bundle reasons, matching `PaneView`'s treatment
+ * of `MonacoHost`/`DiffView`. It drags in `@xterm/xterm` plus `xterm.css` —
+ * roughly 250 KB of JS and the single largest block of the eager
+ * stylesheet — none of which the app shell needs to reach first paint
+ * (docs/PERFORMANCE_AUDIT.md §1.4). */
 const TerminalTab = lazy(() =>
   import("../terminal/TerminalTab").then((module) => ({ default: module.TerminalTab })),
 );
 
 /** How many process-backed tabs stay mounted at once, most-recently-used
- * first. Mounted tabs cost real resident memory — an xterm.js cell buffer,
- * or an agent transcript's DOM — so this is a budget, not a promise that
- * every open tab stays live. Anything evicted past this rebuilds on its
- * next activation exactly the way every tab used to, which is the one case
- * `terminalSessionStore`'s replay buffer still exists to cover.
+ * first. Mounted tabs cost real resident memory — an xterm.js cell buffer —
+ * so this is a budget, not a promise that every open tab stays live.
+ * Anything evicted past this rebuilds on its next activation, which is the
+ * one case `terminalSessionStore`'s replay buffer still exists to cover.
  *
  * Every *visible* tab is mounted regardless of the budget: with splits,
  * more than one process tab can be on screen at once, and a visible-but-
@@ -29,19 +25,17 @@ const TerminalTab = lazy(() =>
 const MAX_MOUNTED = 6;
 
 function isProcessBacked(tab: Tab): boolean {
-  return tab.type === "agent" || (tab.type === "terminal" && !!tab.worktreeRoot);
+  return tab.type === "terminal" && !!tab.worktreeRoot;
 }
 
-/** Keeps agent and terminal tabs mounted while they're open, showing only
- * the ones that are active in their pane, instead of mounting solely the
- * active tab and destroying it on every switch.
+/** Keeps terminal tabs mounted while they're open, showing only the ones
+ * that are active in their pane, instead of mounting solely the active tab
+ * and destroying it on every switch.
  *
- * `MainContent` used to render these as `activeTab?.type === "agent" &&
- * <AgentTab …>`, so switching tabs disposed the xterm.js instance and
- * unmounted the whole agent transcript; coming back re-instantiated xterm,
- * replayed its entire buffer, and rebuilt every transcript node from
- * scratch. That was the single largest contributor to tab switching
- * feeling slow (docs/PERFORMANCE_AUDIT.md §1.2).
+ * Switching tabs used to dispose the xterm.js instance; coming back
+ * re-instantiated xterm and replayed its entire buffer. That was the single
+ * largest contributor to tab switching feeling slow
+ * (docs/PERFORMANCE_AUDIT.md §1.2).
  *
  * Multi-pane (docs/V2_ROADMAP.md Phase 13) makes "where does this tab
  * render" a moving target, so each mounted tab owns a plain `div` that
@@ -54,10 +48,9 @@ function isProcessBacked(tab: Tab): boolean {
  * treats a different container as a different portal and remounts its
  * whole subtree.
  *
- * The backend processes were never tied to mount state (they live in
- * `AppState.terminals`/`AppState.agent_runs` and are torn down by
- * `TabStrip`'s close handler), so nothing about process lifetime changes
- * here. */
+ * The backend PTYs were never tied to mount state (they live in
+ * `AppState.terminals` and are torn down by `TabStrip`'s close handler),
+ * so nothing about process lifetime changes here. */
 export function TabHost() {
   const tabs = useTabsStore((s) => s.tabs);
   const panes = useTabsStore((s) => s.panes);
@@ -170,12 +163,12 @@ function MountedTab({
   // `active` alone is only "the active tab of its *own* pane" — a pane
   // keeps that state even while its whole worktree is in the background
   // (switching worktrees doesn't destroy the other worktrees' panes, only
-  // stops rendering them), so a background worktree's active agent tab
-  // still had `active=true` reach it here despite being parked in the
-  // hidden container above, not shown in any on-screen slot. `AgentTab`'s
-  // Esc-to-stop effect trusts this `active` prop to mean "the tab the user
-  // is actually looking at" — without `slot != null`, an Esc press while
-  // viewing a *different* worktree could still stop that background run.
+  // stops rendering them), so a background worktree's active tab still had
+  // `active=true` reach it here despite being parked in the hidden
+  // container above, not shown in any on-screen slot. `TerminalTab` trusts
+  // this `active` prop to mean "the tab the user is actually looking at"
+  // when refitting, so `slot != null` is what keeps a hidden terminal from
+  // resizing against a stale geometry.
   const visible = active && slot != null;
 
   return createPortal(
@@ -189,11 +182,7 @@ function MountedTab({
       {/* One boundary per slot, not one around the whole list — a
           suspending background tab must not blank the visible one. */}
       <Suspense fallback={null}>
-        {tab.type === "agent" ? (
-          <AgentTab tab={tab} active={visible} />
-        ) : (
-          <TerminalTab tab={tab} active={visible} />
-        )}
+        <TerminalTab tab={tab} active={visible} />
       </Suspense>
     </div>,
     container,

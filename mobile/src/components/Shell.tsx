@@ -1,5 +1,4 @@
 import { useEffect } from "react";
-import { AgentScreen } from "../screens/AgentScreen";
 import { TerminalScreen } from "../screens/TerminalScreen";
 import { WorktreeSessionsPanel } from "../screens/WorktreeSessionsPanel";
 import { startTabsPolling, useTabsStore } from "../state/tabsStore";
@@ -40,9 +39,6 @@ export function Shell() {
       <div className="shell-main">
         <ShellTopBar />
         <div className="shell-content">
-          {activeSession?.kind === "agent" && (
-            <AgentScreen key={activeSession.id} runId={activeSession.id} />
-          )}
           {activeSession?.kind === "terminal" && (
             <TerminalScreen key={activeSession.id} terminalId={activeSession.id} />
           )}

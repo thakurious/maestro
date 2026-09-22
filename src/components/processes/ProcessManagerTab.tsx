@@ -6,7 +6,6 @@ import {
   MagnifyingGlass,
   Memory,
   Pulse,
-  Sparkle,
   StopCircle,
   TerminalWindow,
   TreeStructure,
@@ -42,14 +41,12 @@ import {
 import styles from "./ProcessManagerTab.module.css";
 
 const KIND_ICON: Record<ManagedProcessKind, Icon> = {
-  agent: Sparkle,
   terminal: TerminalWindow,
   languageServer: TreeStructure,
   hook: Wrench,
 };
 
 const KIND_COLOR: Record<ManagedProcessKind, string> = {
-  agent: "var(--accent)",
   terminal: "var(--green)",
   languageServer: "var(--blue)",
   hook: "var(--orange)",
@@ -368,7 +365,7 @@ function ProcessRow({
 
       <div className={styles.cellStatus}>
         <span className={styles.status} data-status={process.status}>
-          {process.status === "idle" ? "idle" : process.status === "exited" ? "exited" : "running"}
+          {process.status === "exited" ? "exited" : "running"}
         </span>
       </div>
 
@@ -411,13 +408,9 @@ function ProcessRow({
             className={`${styles.action} ${styles.kill}`}
             data-armed={armed}
             disabled={busy}
-            title={
-              process.kind === "agent"
-                ? "Stop this agent's current turn"
-                : `Kill ${process.label}${
-                    process.childProcessCount > 0 ? " and its child processes" : ""
-                  }`
-            }
+            title={`Kill ${process.label}${
+              process.childProcessCount > 0 ? " and its child processes" : ""
+            }`}
             onClick={() => (armed ? onKill() : onArm())}
           >
             {armed ? (

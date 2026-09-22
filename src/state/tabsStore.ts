@@ -1,7 +1,6 @@
 import { create } from "zustand";
 import type { DiffMode } from "../types/git";
 import type { ReviewFile } from "../types/git";
-import type { AgentKind } from "../types/agent";
 import {
   collectPaneIds,
   edgeToSplit,
@@ -15,16 +14,7 @@ import {
 } from "./paneLayout";
 
 export type TabType =
-  | "agent"
-  | "file"
-  | "markdown"
-  | "html"
-  | "diff"
-  | "review"
-  | "merge"
-  | "terminal"
-  | "processes"
-  | "notes";
+  "file" | "markdown" | "html" | "diff" | "review" | "merge" | "terminal" | "processes" | "notes";
 
 /** Which of `TabType`'s two previewable-file variants a path's extension
  * calls for, or plain `"file"` — every place that opens a tab from a file
@@ -47,8 +37,8 @@ export interface Tab {
   filePath?: string;
   worktreeRoot?: string;
   /** Terminal tabs only — a command typed into the shell once it's ready.
-   * Used by Settings' "Sign in" button, since every CLI's login is a
-   * command rather than a URL. */
+   * Used to launch a harness (see `design/harnesses.tsx`) directly in the
+   * terminal, and by Settings' shell/CLI sign-in shortcuts. */
   initialCommand?: string;
   /** Terminal tabs only — starting directory, when opened via "New
    * Terminal In Folder…" (`NewTabMenu.tsx`). Falls back to `worktreeRoot`
@@ -61,20 +51,14 @@ export interface Tab {
   diffMode?: DiffMode;
   /** Diff tabs in `commit` mode only. */
   commitHash?: string;
-  /** Multi-file review tabs (commits, stashes, and agent change receipts). */
+  /** Multi-file review tabs (commits and stashes). */
   reviewFiles?: ReviewFile[];
   reviewSubtitle?: string;
   /** Review tabs opened from a single file receipt start filtered to it. */
   selectedReviewPath?: string;
-  /** Worktree id for process-backed/editor tabs. Agent tab `id` doubles
-   * as the run id the Rust side keys
-   * `AgentRunEntry`/events on (`agents/manager.rs`), and `worktreeId` is
-   * what `kill_agent_runs_for_worktree` matches against on worktree
-   * removal. */
-  agentKind?: AgentKind;
+  /** Worktree id for process-backed/editor tabs. Terminal tab `id` doubles
+   * as the PTY id the Rust side keys `TerminalHandle`s on. */
   worktreeId?: string;
-  resumeSessionId?: string;
-  forkSession?: boolean;
   /** Notes tabs only. The document itself lives under
    * `<worktree>/.maestro/notes`; this just restores which document the tab
    * was showing. Closing the tab never deletes the note file. */
@@ -127,15 +111,31 @@ export function processesTabId(worktreeRoot: string | undefined): string {
 }
 
 /** Every worktree-scoped tab (all of them, in practice — file, markdown,
- * diff, terminal, and agent tabs all carry `worktreeRoot`) is bucketed
+ * diff, and terminal tabs all carry `worktreeRoot`) is bucketed
  * under its `worktreeRoot` here; tabs with no `worktreeRoot` share the
  * `""` bucket. Keyed by path rather than worktree id because that's the
- * one field every tab type already carries (agent tabs carry both
- * `worktreeId` and `worktreeRoot`; file/diff/terminal tabs only have the
- * latter) — see `worktreeKey` below. */
+ * one field every tab type already carries. */
 export function worktreeKey(tab: Pick<Tab, "worktreeRoot">): string {
   return tab.worktreeRoot ?? "";
 }
+
+/** Every `TabType` a restored session is allowed to contain. A persisted
+ * session written by an older build can name a tab type this build no
+ * longer has — the agent tabs removed in favor of terminal harnesses are
+ * the concrete case — and a tab left with an unknown type would crash
+ * every `TAB_VISUALS[tab.type]` lookup. Restore drops those instead of
+ * trusting the persisted value. */
+const VALID_TAB_TYPES: ReadonlySet<TabType> = new Set<TabType>([
+  "file",
+  "markdown",
+  "html",
+  "diff",
+  "review",
+  "merge",
+  "terminal",
+  "processes",
+  "notes",
+]);
 
 /** A tab restored from a previous session (or handed over from a
  * satellite window) carries whatever `type` it had when it was last
@@ -143,8 +143,10 @@ export function worktreeKey(tab: Pick<Tab, "worktreeRoot">): string {
  * `.html` file tab comes back as plain `"file"` forever, silently
  * missing the Source/Preview toggle `PaneView.tsx` would otherwise give
  * it. Restore paths re-run the same classification a freshly-opened tab
- * gets, rather than trusting the persisted value. */
-function normalizeTabType(tab: Tab): Tab {
+ * gets, rather than trusting the persisted value. Returns null for a
+ * type this build no longer knows, so the caller can drop the tab. */
+function normalizeTabType(tab: Tab): Tab | null {
+  if (!VALID_TAB_TYPES.has(tab.type)) return null;
   if (tab.type !== "file" && tab.type !== "markdown" && tab.type !== "html") return tab;
   if (!tab.filePath) return tab;
   const type = classifyFileTabType(tab.filePath);
@@ -305,16 +307,16 @@ function linkTab(snapshot: Snapshot, tabId: string, paneId: string, index?: numb
 }
 
 interface TabsState extends Snapshot {
-  /** Every open tab across every worktree — a worktree's agent/terminal
+  /** Every open tab across every worktree — a worktree's terminal
    * processes keep running when it's not the active one (docs/V1_SCOPE.md
-   * §3: "switching worktrees swaps the tab strip; agent processes for
+   * §3: "switching worktrees swaps the tab strip; processes for
    * background worktrees keep running"), so this list is never filtered
    * down to just the active worktree. Which tabs actually render is
    * decided by the panes of the active worktree's layout. */
   tabs: Tab[];
 
   /** Recently closed editor-like tabs, most recent last — capped, not
-   * persisted across restarts. Agent/terminal/processes/merge tabs are
+   * persisted across restarts. Terminal/processes/merge tabs are
    * never pushed here: closing one tears down a real backend process
    * (`TabStrip.tsx`'s `teardownProcess`), so "reopening" it would just be
    * a fresh, unrelated tab wearing the old one's title — misleading
@@ -571,7 +573,7 @@ export const useTabsStore = create<TabsState>((set, get) => ({
   adoptTabs: (rawTabs, paneId) =>
     set((s) => {
       if (rawTabs.length === 0) return s;
-      const tabs = rawTabs.map(normalizeTabType);
+      const tabs = rawTabs.map(normalizeTabType).filter((tab): tab is Tab => tab !== null);
       let next: Snapshot = s;
       let target = paneId && s.panes[paneId] ? paneId : undefined;
       if (!target) {
@@ -587,7 +589,9 @@ export const useTabsStore = create<TabsState>((set, get) => ({
 
   hydrate: (snapshot) =>
     set((s) => {
-      const tabs = (snapshot.tabs ?? s.tabs).map(normalizeTabType);
+      const tabs = (snapshot.tabs ?? s.tabs)
+        .map(normalizeTabType)
+        .filter((tab): tab is Tab => tab !== null);
       const tabIds = new Set(tabs.map((t) => t.id));
       // A restored layout is only as trustworthy as the tabs that
       // survived restore (a worktree can disappear between sessions), so
@@ -643,8 +647,16 @@ export const useTabsStore = create<TabsState>((set, get) => ({
         panes: survivingPanes,
         layouts,
         activePaneByWorktree,
-        activeTabId: snapshot.activeTabId ?? null,
-        activeTabIdByWorktree: snapshot.activeTabIdByWorktree ?? {},
+        activeTabId:
+          snapshot.activeTabId && tabIds.has(snapshot.activeTabId) ? snapshot.activeTabId : null,
+        // A dropped tab (unknown type from an older session) can still be
+        // named as a worktree's active tab — clearing it here stops
+        // `switchToWorktree` from selecting an id that isn't in `tabs`.
+        activeTabIdByWorktree: Object.fromEntries(
+          Object.entries(snapshot.activeTabIdByWorktree ?? {}).filter(
+            ([, id]) => id === null || (id != null && tabIds.has(id)),
+          ),
+        ),
       };
       const placed = new Set(Object.values(survivingPanes).flatMap((pane) => pane.tabIds));
       for (const tab of tabs) {

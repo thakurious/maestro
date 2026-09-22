@@ -2,9 +2,9 @@
 //! `/home/saurabh/.claude/plans/enumerated-finding-biscuit.md`). A second,
 //! additive front door onto the exact same `AppState` the desktop UI's own
 //! Tauri commands drive — `routes.rs`/`ws.rs` call straight into
-//! `agents::manager`, `terminal.rs` and `processes::list_managed_processes`
-//! rather than reimplementing any of it, so a prompt sent from a phone and
-//! one sent from the desktop app land on the identical run/terminal state.
+//! `terminal.rs` and `processes::list_managed_processes` rather than
+//! reimplementing any of it, so a terminal opened from the desktop and one
+//! viewed from a phone share the identical PTY state.
 //!
 //! Bound to `127.0.0.1` only — reaching it from outside the machine is
 //! Tailscale Funnel's job (a later phase), not this module's. Every route
@@ -39,8 +39,8 @@ fn internal_error(error: impl std::fmt::Display) -> Box<FunnelReport> {
 
 const RELAY_ENABLED_SETTING_KEY: &str = "relay.enabled";
 
-/// Fired whenever the set of agent/terminal sessions — or anything the
-/// session list displays about one — changes: created, retitled, status
+/// Fired whenever the set of terminal sessions — or anything the
+/// session list displays about one — changes: created, status
 /// moved, disposed. Carries no payload; a listener re-reads
 /// `processes::session_rows`, which is cheap.
 ///

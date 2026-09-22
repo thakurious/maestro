@@ -4,7 +4,6 @@ import { ArrowLineLeft, Minus, Square, X } from "@phosphor-icons/react";
 import { useDesignSystem } from "../../design/useDesignSystem";
 import { useTabsStore } from "../../state/tabsStore";
 import { useWorkspaceStore } from "../../state/workspaceStore";
-import { useAgentAvailabilityStore } from "../../state/agentAvailabilityStore";
 import { TooltipProvider } from "../primitives";
 import { ToastHost } from "./ToastHost";
 import { PaneGroup } from "./PaneGroup";
@@ -33,12 +32,10 @@ export function SatelliteShell() {
 
   // The worktree list is loaded here for the same reason the main window
   // loads it: tab components label themselves with the branch they belong
-  // to. CLI availability drives the agent tab's own "is this installed"
-  // banner. Neither is a second source of truth — both are read-only
-  // caches over the same backend the main window reads.
+  // to. It isn't a second source of truth — just a read-only cache over
+  // the same backend the main window reads.
   useEffect(() => {
     void useWorkspaceStore.getState().loadAll();
-    void useAgentAvailabilityStore.getState().refreshAll();
   }, []);
 
   useEffect(() => {

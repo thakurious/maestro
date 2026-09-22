@@ -1,9 +1,7 @@
 import { create } from "zustand";
 import { workspaceApi } from "../api/workspace";
-import { agentsApi } from "../api/agents";
 import { terminalApi } from "../api/terminal";
 import { useTabsStore } from "./tabsStore";
-import { useAgentSessionStore } from "./agentSessionStore";
 import { useTerminalSessionStore } from "./terminalSessionStore";
 import type { Project, Worktree } from "../types/workspace";
 import { useProblemsStore } from "./problemsStore";
@@ -52,18 +50,11 @@ function pickDefaultWorktree(worktrees: Worktree[]): Worktree | undefined {
   return worktrees.find((w) => w.isPrimary) ?? worktrees[0];
 }
 
-/** Kills every agent/terminal tab belonging to a just-removed worktree —
- * see `removeWorktree` below. Agent tabs are matched by `worktreeId`
- * (the Rust side already indexes runs that way — reused here via
- * `killAgentRunsForWorktree` rather than re-deriving the id list);
- * terminal tabs don't carry a `worktreeId`, so they're matched by the
- * worktree's absolute path instead. */
+/** Kills every terminal tab belonging to a just-removed worktree — see
+ * `removeWorktree` below. Terminal tabs don't carry a `worktreeId`, so
+ * they're matched by the worktree's absolute path. */
 async function teardownWorktreeProcessTabs(worktreeId: string, worktreePath: string | undefined) {
-  const killedAgentRunIds = await agentsApi.killAgentRunsForWorktree(worktreeId).catch(() => []);
-  for (const runId of killedAgentRunIds) {
-    useAgentSessionStore.getState().closeRun(runId);
-  }
-
+  void worktreeId;
   const terminalTabIds = worktreePath
     ? useTabsStore
         .getState()
@@ -75,7 +66,7 @@ async function teardownWorktreeProcessTabs(worktreeId: string, worktreePath: str
     useTerminalSessionStore.getState().closeSession(terminalId);
   }
 
-  const closedTabIds = new Set([...killedAgentRunIds, ...terminalTabIds]);
+  const closedTabIds = new Set(terminalTabIds);
   if (closedTabIds.size === 0) return;
   const { closeTab } = useTabsStore.getState();
   for (const tabId of closedTabIds) closeTab(tabId);

@@ -3,7 +3,6 @@ import type { ThemeId } from "./themes";
 import type { Pane, Tab } from "../state/tabsStore";
 import type { LayoutNode } from "../state/paneLayout";
 import type { SatelliteRecord } from "../state/satelliteStore";
-import type { AgentKind } from "../types/agent";
 import type { TerminalCursorStyle } from "./terminalPrefs";
 
 export interface UiPrefs {
@@ -28,6 +27,7 @@ export interface UiPrefs {
   terminalCursorStyle: TerminalCursorStyle;
   terminalCursorBlink: boolean;
   terminalScrollback: number;
+  terminalCopyOnSelect: boolean;
   terminalShellPath: string | null;
 }
 
@@ -74,59 +74,6 @@ export async function loadKeybindingOverrides(): Promise<Record<string, string>>
 export async function saveKeybindingOverrides(overrides: Record<string, string>): Promise<void> {
   const store = await getKeybindingsStore();
   await store.set(KEYBINDINGS_KEY, overrides);
-}
-
-const AGENT_MODEL_STORE_FILE = "agent-model-prefs.json";
-const AGENT_MODEL_KEY = "byKind";
-
-let agentModelStorePromise: Promise<Store> | null = null;
-
-function getAgentModelStore(): Promise<Store> {
-  if (!agentModelStorePromise) {
-    agentModelStorePromise = load(AGENT_MODEL_STORE_FILE, { autoSave: true });
-  }
-  return agentModelStorePromise;
-}
-
-/** Keyed per worktree *and* provider.
- *
- * Previously just per provider, which made the preference global: picking
- * Opus in one worktree silently changed what every other worktree's next
- * Claude tab started on. A model choice is a property of the work being
- * done — one project wants the expensive model, another wants the fast
- * one — so the two must not share a slot. */
-type AgentModelPrefs = Record<string, string>;
-
-function modelPrefKey(worktreeId: string, kind: AgentKind): string {
-  return `${worktreeId}:${kind}`;
-}
-
-/** The last model a user explicitly picked in this worktree for this
- * provider, so a **new** tab starts on it instead of the provider's own
- * default every time — see `AgentComposer.tsx`'s model-picker hydration
- * effect, the only reader/writer of this. Deliberately never applied to a
- * run that has already started: that run has its own configuration, and
- * `agentsApi.getAgentConfiguration` is what a started run hydrates from. */
-export async function loadAgentModelPref(
-  worktreeId: string,
-  kind: AgentKind,
-): Promise<string | null> {
-  const store = await getAgentModelStore();
-  const prefs = (await store.get<AgentModelPrefs>(AGENT_MODEL_KEY)) ?? {};
-  return prefs[modelPrefKey(worktreeId, kind)] ?? null;
-}
-
-export async function saveAgentModelPref(
-  worktreeId: string,
-  kind: AgentKind,
-  modelId: string,
-): Promise<void> {
-  const store = await getAgentModelStore();
-  const existing = (await store.get<AgentModelPrefs>(AGENT_MODEL_KEY)) ?? {};
-  await store.set(AGENT_MODEL_KEY, {
-    ...existing,
-    [modelPrefKey(worktreeId, kind)]: modelId,
-  });
 }
 
 const COMMAND_RECENCY_STORE_FILE = "command-recency.json";

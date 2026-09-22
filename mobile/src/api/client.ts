@@ -1,19 +1,5 @@
 import { getToken } from "./auth";
-import type {
-  AgentCapabilities,
-  AgentConfiguration,
-  AgentKind,
-  ManagedProcess,
-  ModelOption,
-  PermissionDecision,
-  PermissionMode,
-  PermissionOutcome,
-  Project,
-  RelayDevice,
-  StoredTranscript,
-  WhoAmI,
-  Worktree,
-} from "./types";
+import type { ManagedProcess, Project, RelayDevice, WhoAmI, Worktree } from "./types";
 
 /** Same-origin by default — the mobile app is served by the relay itself
  * (`relay/server.rs`'s static fallback), so a relative `fetch("/api/...")`
@@ -85,44 +71,12 @@ export const relayClient = {
     request<Worktree[]>(`/api/projects/${encodeURIComponent(projectId)}/worktrees`),
   listSessions: (worktreeId: string) =>
     request<ManagedProcess[]>(`/api/worktrees/${encodeURIComponent(worktreeId)}/sessions`),
-  /** Every agent/terminal session across every worktree — what the tab
-   * dock polls, so a session started on the desktop shows up without the
-   * user having to go find it first. */
+  /** Every terminal session across every worktree — what the tab dock
+   * polls, so a terminal opened on the desktop shows up without the user
+   * having to go find it first. */
   listAllSessions: () => request<ManagedProcess[]>("/api/sessions"),
   listWorktreeFiles: (worktreeId: string) =>
     request<string[]>(`/api/worktrees/${encodeURIComponent(worktreeId)}/files`),
-
-  createAgentSession: (
-    worktreeId: string,
-    body: {
-      kind: AgentKind;
-      firstMessage: string;
-      model?: string;
-      effort?: string;
-      fast?: boolean;
-      permissionMode?: PermissionMode;
-    },
-  ) => post<{ runId: string }>(`/api/worktrees/${encodeURIComponent(worktreeId)}/agents`, body),
-  getAgentTranscript: (runId: string) =>
-    request<StoredTranscript | null>(`/api/agents/${encodeURIComponent(runId)}/transcript`),
-  getAgentModels: (kind: AgentKind) => request<ModelOption[]>(`/api/agent-models/${kind}`),
-  getAgentCapabilities: (kind: AgentKind) =>
-    request<AgentCapabilities>(`/api/agent-capabilities/${kind}`),
-  sendAgentMessage: (runId: string, text: string) =>
-    post<void>(`/api/agents/${encodeURIComponent(runId)}/message`, { text }),
-  setAgentConfiguration: (
-    runId: string,
-    body: { model?: string | null; effort?: string | null; fast?: boolean },
-  ) => post<void>(`/api/agents/${encodeURIComponent(runId)}/configuration`, body),
-  getAgentConfiguration: (runId: string) =>
-    request<AgentConfiguration | null>(`/api/agents/${encodeURIComponent(runId)}/config`),
-  setPermissionMode: (runId: string, mode: PermissionMode) =>
-    post<void>(`/api/agents/${encodeURIComponent(runId)}/permission-mode`, { mode }),
-  respondToPermission: (runId: string, decision: PermissionDecision) =>
-    post<PermissionOutcome>(`/api/agents/${encodeURIComponent(runId)}/permission`, decision),
-  interruptAgent: (runId: string) =>
-    post<void>(`/api/agents/${encodeURIComponent(runId)}/interrupt`),
-  killAgent: (runId: string) => post<void>(`/api/agents/${encodeURIComponent(runId)}/kill`),
 
   getTerminalScrollback: (terminalId: string) =>
     request<{ text: string }>(`/api/terminals/${encodeURIComponent(terminalId)}/scrollback`),

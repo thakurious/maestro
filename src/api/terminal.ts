@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import type { PtyEvent } from "../types/terminal";
 
 /** Thin, typed wrapper around the terminal Tauri command surface — same
- * pattern as `gitApi`/`agentsApi`. */
+ * pattern as `gitApi`/`workspaceApi`. */
 export const terminalApi = {
   spawn: (
     terminalId: string,

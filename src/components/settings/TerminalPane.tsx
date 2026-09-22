@@ -9,6 +9,7 @@ import { CODE_FONT_OPTIONS } from "../../design/codeFonts";
 import {
   TERMINAL_CURSOR_STYLE_OPTIONS,
   TERMINAL_FONT_SIZE_DEFAULT,
+  TERMINAL_FONT_SYSTEM,
   TERMINAL_LINE_HEIGHT_DEFAULT,
   TERMINAL_LINE_HEIGHT_STEP,
   TERMINAL_SCROLLBACK_DEFAULT,
@@ -89,6 +90,8 @@ export function TerminalPane() {
   const setCursorBlink = useUiStore((s) => s.setTerminalCursorBlink);
   const scrollback = useUiStore((s) => s.terminalScrollback);
   const setScrollback = useUiStore((s) => s.setTerminalScrollback);
+  const copyOnSelect = useUiStore((s) => s.terminalCopyOnSelect);
+  const setCopyOnSelect = useUiStore((s) => s.setTerminalCopyOnSelect);
   const shellPath = useUiStore((s) => s.terminalShellPath);
   const setShellPath = useUiStore((s) => s.setTerminalShellPath);
   const [shellDraft, setShellDraft] = useState(shellPath ?? "");
@@ -129,8 +132,9 @@ export function TerminalPane() {
         <div className={styles.presetText}>
           <div className={styles.presetTitle}>Font family</div>
           <div className={styles.presetDescription}>
-            "JetBrains Mono" is bundled with Maestro and always available; the others depend on
-            what's installed on this machine and fall back to it automatically if missing.
+            "System default" uses whatever monospace font your OS's own terminal would, for the most
+            native feel. "JetBrains Mono" and the others are bundled with Maestro and always
+            available.
           </div>
         </div>
         <Select
@@ -139,6 +143,7 @@ export function TerminalPane() {
           onChange={(e) => setFontFamily(e.target.value)}
           style={{ minWidth: "11rem" }}
         >
+          <option value={TERMINAL_FONT_SYSTEM}>System default</option>
           {CODE_FONT_OPTIONS.map((option) => (
             <option key={option} value={option}>
               {option}
@@ -207,6 +212,19 @@ export function TerminalPane() {
         onChange={(next) => setScrollback(clampTerminalScrollback(next))}
         onReset={() => setScrollback(TERMINAL_SCROLLBACK_DEFAULT)}
       />
+
+      <span className={styles.groupLabel}>Behavior</span>
+
+      <div className={styles.presetRow}>
+        <div className={styles.presetText}>
+          <div className={styles.presetTitle}>Copy on select</div>
+          <div className={styles.presetDescription}>
+            Copy highlighted text to the clipboard immediately, the way X11 and GNOME terminals do.
+            Off, copy with Ctrl+Shift+C (Cmd+C on macOS).
+          </div>
+        </div>
+        <Switch label="Copy on select" checked={copyOnSelect} onCheckedChange={setCopyOnSelect} />
+      </div>
     </div>
   );
 }

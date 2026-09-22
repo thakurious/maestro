@@ -1,5 +1,5 @@
-import { List, Skull, Stop } from "@phosphor-icons/react";
-import { useAgentStore } from "../state/agentStore";
+import { List, Skull } from "@phosphor-icons/react";
+import { relayClient } from "../api/client";
 import { useAuthStore } from "../state/authStore";
 import { useTabsStore } from "../state/tabsStore";
 import { useWorkspaceStore } from "../state/workspaceStore";
@@ -10,41 +10,19 @@ export function ShellTopBar() {
   const sessions = useTabsStore((s) => s.sessions);
   const activeTabId = useTabsStore((s) => s.activeTabId);
   const activeSession = sessions.find((s) => s.id === activeTabId) ?? null;
-  const runStatus = useAgentStore((s) =>
-    activeSession?.kind === "agent" ? s.byRunId[activeSession.id]?.status : undefined,
-  );
-  const streamStatus = useAgentStore((s) =>
-    activeSession?.kind === "agent" ? s.streamStatusByRunId[activeSession.id] : undefined,
-  );
-  const interrupt = useAgentStore((s) => s.interrupt);
-  const kill = useAgentStore((s) => s.kill);
   const setActive = useTabsStore((s) => s.setActive);
+  const refresh = useTabsStore((s) => s.refresh);
   const canWrite = useAuthStore((s) => s.accessLevel === "write");
 
-  const working = runStatus === "working" || runStatus === "settling";
-
   const title = activeSession?.label ?? worktreeLabel ?? "Maestro";
-  const subtitle = activeSession
-    ? activeSession.kind === "terminal"
-      ? "Terminal"
-      : runStatus === "awaitingPermission"
-        ? "Waiting for approval"
-        : working
-          ? "Working…"
-          : runStatus === "error"
-            ? "Error"
-            : streamStatus === "connecting"
-              ? "Reconnecting…"
-              : "Idle"
-    : worktreeLabel
-      ? "Sessions"
-      : undefined;
+  const subtitle = activeSession ? "Terminal" : worktreeLabel ? "Sessions" : undefined;
 
   async function handleKill() {
     if (!activeSession) return;
-    if (!window.confirm(`Kill "${activeSession.label}"? This stops the agent process.`)) return;
-    await kill(activeSession.id);
+    if (!window.confirm(`Kill "${activeSession.label}"? This stops the terminal.`)) return;
+    await relayClient.killTerminal(activeSession.id);
     setActive(null);
+    void refresh();
   }
 
   return (
@@ -61,18 +39,8 @@ export function ShellTopBar() {
         <div className="topbar-title">{title}</div>
         {subtitle && <div className="topbar-subtitle">{subtitle}</div>}
       </div>
-      {activeSession?.kind === "agent" && canWrite && (
+      {activeSession?.kind === "terminal" && canWrite && (
         <div className="topbar-actions">
-          {working && (
-            <button
-              type="button"
-              className="icon-button"
-              aria-label="Interrupt"
-              onClick={() => void interrupt(activeSession.id)}
-            >
-              <Stop size={16} />
-            </button>
-          )}
           <button
             type="button"
             className="icon-button"

@@ -51,12 +51,11 @@ export function worktreeLabel(worktreeRoot: string | null): string {
   return segments[segments.length - 1] ?? worktreeRoot;
 }
 
-/** Groups by kind in a fixed order (agents first — they're what a user
- * looking at this tab is usually hunting for), dropping empty groups so
- * the table has no headings with nothing under them. Within a group,
- * running processes sort above idle/exited ones, then newest first. */
+/** Groups by kind in a fixed order, dropping empty groups so the table has
+ * no headings with nothing under them. Within a group, running processes
+ * sort above exited ones, then newest first. */
 export function groupProcesses(processes: ManagedProcess[]): ProcessGroup[] {
-  const statusRank: Record<ManagedProcess["status"], number> = { running: 0, idle: 1, exited: 2 };
+  const statusRank: Record<ManagedProcess["status"], number> = { running: 0, exited: 1 };
   return PROCESS_KIND_ORDER.map((kind) => {
     const matching = processes
       .filter((process) => process.kind === kind)

@@ -1,22 +1,20 @@
 //! Process Manager (docs/V2_ROADMAP.md Phase 15) — one view of every OS
 //! process Maestro itself spawned, across every worktree and project.
 //!
-//! Deliberately a *reporting* layer, not a second lifecycle owner: agent
-//! turns, PTY terminals, language servers and worktree hooks each keep the
-//! exact ownership they already had (`agents/manager.rs`,
-//! `terminal.rs`, `lsp.rs`, `commands/hooks.rs`), and this module only
-//! reads their `AppState` bookkeeping and routes a kill request back to
-//! whichever of them owns the child. The alternative — a central process
-//! table that owns every `Child` — would mean rewriting four working
-//! lifecycles to surface information they already track internally, which
-//! is precisely the "surface the bookkeeping, don't rebuild it" framing
-//! the roadmap phase asks for.
+//! Deliberately a *reporting* layer, not a second lifecycle owner: PTY
+//! terminals, language servers and worktree hooks each keep the exact
+//! ownership they already had (`terminal.rs`, `lsp.rs`,
+//! `commands/hooks.rs`), and this module only reads their `AppState`
+//! bookkeeping and routes a kill request back to whichever of them owns the
+//! child. The alternative — a central process table that owns every `Child`
+//! — would mean rewriting three working lifecycles to surface information
+//! they already track internally, which is precisely the "surface the
+//! bookkeeping, don't rebuild it" framing the roadmap phase asks for.
 //!
 //! Resource metrics come from `sysinfo` rather than hand-rolled `/proc`
 //! parsing, since Maestro ships on Linux, macOS and Windows and this is
 //! the one part of the feature that is genuinely platform-specific.
 
-use crate::agents::AgentKind;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Mutex, OnceLock};
@@ -24,7 +22,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 use tauri::State;
 
-use crate::state::{AgentCancelKind, AppState};
+use crate::state::AppState;
 
 pub fn now_ms() -> u64 {
     SystemTime::now()
@@ -36,32 +34,29 @@ pub fn now_ms() -> u64 {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ManagedProcessKind {
-    Agent,
     Terminal,
     LanguageServer,
     Hook,
 }
 
 /// What the process is doing right now, from Maestro's point of view —
-/// not the OS's. An agent tab with no turn in flight is `Idle`: its run
-/// entry (and its tab) exist, but there is no child process to kill,
-/// which is why `killable` is false for it.
+/// not the OS's. `Exited` means our bookkeeping still lists a pid the OS
+/// has already reaped, and `killable` is false for it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ManagedProcessStatus {
     Running,
-    Idle,
     Exited,
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ManagedProcess {
-    /// Subsystem-scoped id — the agent run id (== its tab id), the
-    /// terminal id (== its tab id), `worktreeId:serverKind` for a language
-    /// server, or the worktree id for a hook run. Paired with `kind` it is
-    /// unique, and it is exactly what `kill_managed_process` needs to route
-    /// the kill back to the owning subsystem.
+    /// Subsystem-scoped id — the terminal id (== its tab id),
+    /// `worktreeId:serverKind` for a language server, or the worktree id
+    /// for a hook run. Paired with `kind` it is unique, and it is exactly
+    /// what `kill_managed_process` needs to route the kill back to the
+    /// owning subsystem.
     pub id: String,
     pub kind: ManagedProcessKind,
     pub label: String,
@@ -72,21 +67,15 @@ pub struct ManagedProcess {
     pub worktree_id: Option<String>,
     pub worktree_root: Option<String>,
     /// The tab this process belongs to, when it has one, so the frontend
-    /// can offer "reveal in tab". Agent and terminal ids *are* tab ids;
-    /// language servers and hooks have no tab.
+    /// can offer "reveal in tab". Terminal ids *are* tab ids; language
+    /// servers and hooks have no tab.
     pub tab_id: Option<String>,
-    /// Which CLI an agent run is — `None` for every other kind. Lets a
-    /// client that only sees this snapshot (the mobile relay's session
-    /// list, which has no other way to know) still offer the right
-    /// model/effort picker for a session it didn't create itself.
-    pub agent_kind: Option<AgentKind>,
     pub pid: Option<u32>,
     pub started_at_ms: u64,
     pub status: ManagedProcessStatus,
     /// Percent of a single core, summed over the process and its
-    /// descendants — an agent CLI that forks workers, or a shell running a
-    /// build, is reported as the whole tree it actually costs, not just
-    /// the pid Maestro happens to hold.
+    /// descendants — a shell running a build is reported as the whole tree
+    /// it actually costs, not just the pid Maestro happens to hold.
     pub cpu_percent: f32,
     pub memory_bytes: u64,
     /// Descendants of `pid`, excluding `pid` itself.
@@ -209,10 +198,6 @@ fn sample_metrics(pids: &[u32]) -> (HashMap<u32, Metrics>, bool, usize, u64) {
     (out, cpu_ready, cores, total_memory)
 }
 
-/// Everything Maestro spawned, newest first. Cheap enough to poll on a
-/// timer (one `/proc` sweep plus four `AppState` map reads); the frontend
-/// only polls while the Process Manager tab or its status-bar popover is
-/// actually open (`state/processStore.ts`).
 /// One managed process as the *session list* sees it: identity and status,
 /// without resource metrics.
 ///
@@ -236,55 +221,12 @@ pub struct SessionRow {
     pub pid: Option<u32>,
     pub started_at_ms: u64,
     pub status: ManagedProcessStatus,
-    pub agent_kind: Option<AgentKind>,
 }
 
-/// Every agent run, terminal, language server and hook Maestro currently
-/// owns. Cheap: pure `AppState` reads, no process sampling.
+/// Every terminal, language server and hook Maestro currently owns. Cheap:
+/// pure `AppState` reads, no process sampling.
 pub fn collect_rows(state: &AppState) -> Result<Vec<SessionRow>, String> {
     let mut rows: Vec<SessionRow> = Vec::new();
-
-    {
-        let runs = state.agent_runs.lock().map_err(|e| e.to_string())?;
-        for (run_id, entry) in runs.iter() {
-            // A run entry outlives any single turn's child process (see
-            // `AgentRunEntry`'s doc comment) — `cancel_tx`/`pid` are only
-            // `Some` while a turn is actually in flight.
-            let running = entry.cancel_tx.is_some();
-            rows.push(SessionRow {
-                id: run_id.clone(),
-                kind: ManagedProcessKind::Agent,
-                label: entry
-                    .title
-                    .clone()
-                    .unwrap_or_else(|| entry.kind.display_name().to_string()),
-                detail: entry
-                    .session_id
-                    .as_ref()
-                    .map(|id| format!("session {id}"))
-                    .or_else(|| Some("no session yet".to_string())),
-                worktree_id: Some(entry.worktree_id.clone()),
-                worktree_root: Some(entry.worktree_root.clone()),
-                tab_id: Some(run_id.clone()),
-                pid: entry.pid,
-                started_at_ms: entry.started_at_ms,
-                // The event log knows a turn parked on a permission
-                // prompt is still an in-flight turn; `cancel_tx` only
-                // knows whether a child process is currently alive, which
-                // reported "idle" for a run that is very much mid-turn.
-                status: match crate::agents::run_log::status_of(state, run_id) {
-                    Some(crate::agents::run_log::RunStatus::Working)
-                    | Some(crate::agents::run_log::RunStatus::AwaitingPermission) => {
-                        ManagedProcessStatus::Running
-                    }
-                    Some(_) => ManagedProcessStatus::Idle,
-                    None if running => ManagedProcessStatus::Running,
-                    None => ManagedProcessStatus::Idle,
-                },
-                agent_kind: Some(entry.kind),
-            });
-        }
-    }
 
     {
         let terminals = state.terminals.lock().map_err(|e| e.to_string())?;
@@ -300,7 +242,6 @@ pub fn collect_rows(state: &AppState) -> Result<Vec<SessionRow>, String> {
                 pid: handle.pid,
                 started_at_ms: handle.started_at_ms,
                 status: ManagedProcessStatus::Running,
-                agent_kind: None,
             });
         }
     }
@@ -319,7 +260,6 @@ pub fn collect_rows(state: &AppState) -> Result<Vec<SessionRow>, String> {
                 pid: entry.pid,
                 started_at_ms: entry.started_at_ms,
                 status: ManagedProcessStatus::Running,
-                agent_kind: None,
             });
         }
     }
@@ -338,24 +278,18 @@ pub fn collect_rows(state: &AppState) -> Result<Vec<SessionRow>, String> {
                 pid: entry.pid,
                 started_at_ms: entry.started_at_ms,
                 status: ManagedProcessStatus::Running,
-                agent_kind: None,
             });
         }
     }
     Ok(rows)
 }
 
-/// Just the agent and terminal sessions — what a tab dock shows, on the
-/// desktop and on a paired device alike.
+/// Just the terminal sessions — what a tab dock shows, on the desktop and
+/// on a paired device alike.
 pub fn session_rows(state: &AppState) -> Result<Vec<SessionRow>, String> {
     Ok(collect_rows(state)?
         .into_iter()
-        .filter(|row| {
-            matches!(
-                row.kind,
-                ManagedProcessKind::Agent | ManagedProcessKind::Terminal
-            )
-        })
+        .filter(|row| matches!(row.kind, ManagedProcessKind::Terminal))
         .collect())
 }
 
@@ -396,7 +330,6 @@ pub async fn list_managed_processes(state: State<'_, AppState>) -> Result<Proces
                 cpu_percent: measured.cpu_percent,
                 memory_bytes: measured.memory_bytes,
                 child_process_count: measured.child_process_count,
-                agent_kind: row.agent_kind,
             }
         })
         .collect();
@@ -415,11 +348,6 @@ pub async fn list_managed_processes(state: State<'_, AppState>) -> Result<Proces
 /// Routes a kill back to whichever subsystem owns the child, using the
 /// same code path that subsystem's own UI already uses — this command
 /// adds a caller, not a second way to kill things.
-///
-/// Agent runs are the one deliberate asymmetry: this cancels the *turn*
-/// (like the tab's own stop button) and leaves the run entry alive, so
-/// the tab it belongs to stays usable. Closing the tab is still what
-/// disposes the run.
 #[tauri::command]
 pub async fn kill_managed_process(
     state: State<'_, AppState>,
@@ -427,16 +355,6 @@ pub async fn kill_managed_process(
     id: String,
 ) -> Result<(), String> {
     match kind {
-        ManagedProcessKind::Agent => {
-            let sender = {
-                let mut runs = state.agent_runs.lock().map_err(|e| e.to_string())?;
-                runs.get_mut(&id).and_then(|entry| entry.cancel_tx.take())
-            };
-            if let Some(tx) = sender {
-                let _ = tx.send(AgentCancelKind::Hard);
-            }
-            Ok(())
-        }
         ManagedProcessKind::Terminal => {
             let handle = {
                 let mut terminals = state.terminals.lock().map_err(|e| e.to_string())?;

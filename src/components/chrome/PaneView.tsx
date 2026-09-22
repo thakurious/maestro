@@ -163,15 +163,14 @@ export function PaneView({ paneId }: { paneId: string }) {
           </Suspense>
         )}
 
-        {/* Agent and terminal tabs are portalled in here by `TabHost`,
-            which stays mounted at the shell level so they survive moving
-            between panes (see `state/paneSlotStore.ts`). */}
+        {/* Terminal tabs are portalled in here by `TabHost`, which stays
+            mounted at the shell level so they survive moving between panes
+            (see `state/paneSlotStore.ts`). */}
         <div className={styles.slot} ref={slotRef} />
 
         {activeTab &&
           !isEditorTab &&
           !isRealDiffTab &&
-          activeTab.type !== "agent" &&
           activeTab.type !== "terminal" &&
           activeTab.type !== "review" &&
           activeTab.type !== "merge" &&

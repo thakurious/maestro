@@ -4,7 +4,6 @@ import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { useTabsStore, type Tab } from "../../state/tabsStore";
 import { useOpenFilesStore } from "../../state/openFilesStore";
 import { useToastStore } from "../../state/toastStore";
-import { useAgentSessionStore, type AgentTabState } from "../../state/agentSessionStore";
 import { exportTerminalBuffer, seedTerminalBuffer } from "../../state/terminalSessionStore";
 import { useSatelliteStore } from "../../state/satelliteStore";
 
@@ -17,17 +16,15 @@ import { useSatelliteStore } from "../../state/satelliteStore";
  *
  * What makes this work without any shared state layer is that the things
  * a detached tab actually depends on don't live in the window at all:
- * agent runs and PTY terminals live in Rust (`AppState.agent_runs`,
- * `AppState.terminals`) and stream over app-wide Tauri events, which
- * *every* window receives. Moving a tab is therefore a matter of moving
- * its descriptor, not its process — the shell keeps running, uninterrupted,
- * while its tab changes windows.
+ * PTY terminals live in Rust (`AppState.terminals`) and stream over
+ * app-wide Tauri events, which *every* window receives. Moving a tab is
+ * therefore a matter of moving its descriptor, not its process — the
+ * shell keeps running, uninterrupted, while its tab changes windows.
  *
- * The transcript and scrollback a user has already accumulated *are*
- * per-window, so those ride along in the handover payload rather than the
- * detached tab opening blank. The origin window keeps its own listeners
- * alive, so both windows stay in sync and docking back returns to an
- * up-to-date tab.
+ * The scrollback a user has already accumulated *is* per-window, so it
+ * rides along in the handover payload rather than the detached tab opening
+ * blank. The origin window keeps its own listeners alive, so both windows
+ * stay in sync and docking back returns to an up-to-date tab.
  */
 
 const HANDOVER_EVENT = "maestro://satellite/handover";
@@ -40,8 +37,6 @@ export interface SatelliteHandover {
   label: string;
   tabs: Tab[];
   activeTabId: string | null;
-  /** Agent transcripts, so a detached agent tab isn't blank. */
-  agentRuns: Record<string, AgentTabState>;
   /** Base64 PTY scrollback, so a detached terminal isn't blank. */
   terminalReplays: Record<string, string>;
 }
@@ -91,11 +86,8 @@ function base64ToBytes(base64: string): Uint8Array {
 /** Everything the receiving window needs to render these tabs as they
  * looked in the window they left. */
 export function buildHandover(label: string, tabs: Tab[]): SatelliteHandover {
-  const agentRuns: Record<string, AgentTabState> = {};
   const terminalReplays: Record<string, string> = {};
-  const agentState = useAgentSessionStore.getState().byRunId;
   for (const tab of tabs) {
-    if (tab.type === "agent" && agentState[tab.id]) agentRuns[tab.id] = agentState[tab.id];
     if (tab.type === "terminal") {
       const buffer = exportTerminalBuffer(tab.id);
       if (buffer) terminalReplays[tab.id] = bytesToBase64(buffer);
@@ -105,7 +97,6 @@ export function buildHandover(label: string, tabs: Tab[]): SatelliteHandover {
     label,
     tabs,
     activeTabId: tabs[tabs.length - 1]?.id ?? null,
-    agentRuns,
     terminalReplays,
   };
 }
@@ -173,7 +164,7 @@ export async function detachTabToNewWindow(tabId: string): Promise<void> {
  * label keeps the saved session stable across repeated restarts.
  *
  * What comes back is the *layout* — which tabs were in which window. The
- * agent and terminal processes behind them were killed on quit
+ * terminal processes behind them were killed on quit
  * (docs/CHECKLIST.md), exactly as for a restored main-window tab. */
 export async function restoreSatelliteWindows(
   records: { label: string; tabs: Tab[] }[],
@@ -238,9 +229,6 @@ export function requestHandover(onReceive: (handover: SatelliteHandover) => void
     if (event.payload.label !== label) return;
     for (const [terminalId, base64] of Object.entries(event.payload.terminalReplays ?? {})) {
       seedTerminalBuffer(terminalId, base64ToBytes(base64));
-    }
-    for (const [runId, state] of Object.entries(event.payload.agentRuns ?? {})) {
-      useAgentSessionStore.getState().adoptRun(runId, state);
     }
     onReceive(event.payload);
   });

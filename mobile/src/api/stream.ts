@@ -1,7 +1,7 @@
 import { wsUrl } from "./client";
 
 /** Opens a reconnecting WebSocket against a relay stream route
- * (`/api/agents/{id}/stream` or `/api/terminals/{id}/stream`). A phone's
+ * (`/api/terminals/{id}/stream` or `/api/sessions/stream`). A phone's
  * network is expected to drop and hand off (WiFi↔cellular, sleep/wake) far
  * more than a desktop's ever does, so unlike the desktop's own Tauri
  * `listen()` (a stable in-process channel), this has to actually retry.
@@ -10,9 +10,7 @@ import { wsUrl } from "./client";
  * leave a session crawling back for minutes. */
 export function openStream(
   /** A function, not a string, when the URL has to change between
-   * attempts: the agent stream appends `?since=<lastSeq>` so a reconnect
-   * asks for exactly the events it missed, and that sequence advances with
-   * every frame received. Evaluated fresh on each connect. */
+   * attempts. Evaluated fresh on each connect. */
   path: string | (() => string),
   onMessage: (raw: string) => void,
   onStatus?: (status: "connecting" | "open" | "closed") => void,

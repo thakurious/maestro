@@ -24,7 +24,6 @@ function process(
     memoryBytes: 0,
     childProcessCount: 0,
     killable: true,
-    agentKind: null,
     ...overrides,
   };
 }
@@ -75,29 +74,29 @@ describe("worktreeLabel", () => {
 });
 
 describe("groupProcesses", () => {
-  it("orders groups agent-first and drops empty ones", () => {
+  it("orders groups by kind order and drops empty ones", () => {
     const groups = groupProcesses([
+      process({ id: "hook", kind: "hook" }),
       process({ id: "lsp", kind: "languageServer" }),
       process({ id: "term", kind: "terminal" }),
-      process({ id: "agent", kind: "agent" }),
     ]);
-    expect(groups.map((g) => g.kind)).toEqual(["agent", "terminal", "languageServer"]);
+    expect(groups.map((g) => g.kind)).toEqual(["terminal", "languageServer", "hook"]);
   });
 
-  it("sorts running above idle, then newest first", () => {
+  it("sorts running above exited, then newest first", () => {
     const groups = groupProcesses([
-      process({ id: "idle-new", kind: "agent", status: "idle", startedAtMs: 50 }),
-      process({ id: "run-old", kind: "agent", startedAtMs: 10 }),
-      process({ id: "run-new", kind: "agent", startedAtMs: 30 }),
+      process({ id: "exited-new", kind: "terminal", status: "exited", startedAtMs: 50 }),
+      process({ id: "run-old", kind: "terminal", startedAtMs: 10 }),
+      process({ id: "run-new", kind: "terminal", startedAtMs: 30 }),
     ]);
-    expect(groups[0].processes.map((p) => p.id)).toEqual(["run-new", "run-old", "idle-new"]);
+    expect(groups[0].processes.map((p) => p.id)).toEqual(["run-new", "run-old", "exited-new"]);
   });
 
-  it("counts only live children in runningCount", () => {
+  it("counts only running processes in runningCount", () => {
     const groups = groupProcesses([
-      process({ id: "a", kind: "agent" }),
-      process({ id: "b", kind: "agent", status: "idle" }),
-      process({ id: "c", kind: "agent", status: "exited" }),
+      process({ id: "a", kind: "terminal" }),
+      process({ id: "b", kind: "terminal", status: "exited" }),
+      process({ id: "c", kind: "terminal", status: "exited" }),
     ]);
     expect(groups[0].runningCount).toBe(1);
     expect(groups[0].processes).toHaveLength(3);
@@ -106,7 +105,6 @@ describe("groupProcesses", () => {
 
 describe("filterProcesses", () => {
   const rows = [
-    process({ id: "a", kind: "agent", label: "Claude Code", detail: "session abc123" }),
     process({ id: "b", kind: "terminal", label: "fish", pid: 4242 }),
     process({
       id: "c",
@@ -117,12 +115,11 @@ describe("filterProcesses", () => {
   ];
 
   it("returns everything for a blank query", () => {
-    expect(filterProcesses(rows, "   ")).toHaveLength(3);
+    expect(filterProcesses(rows, "   ")).toHaveLength(2);
   });
 
   it("matches label, detail, pid and worktree path case-insensitively", () => {
-    expect(filterProcesses(rows, "claude").map((p) => p.id)).toEqual(["a"]);
-    expect(filterProcesses(rows, "abc123").map((p) => p.id)).toEqual(["a"]);
+    expect(filterProcesses(rows, "fish").map((p) => p.id)).toEqual(["b"]);
     expect(filterProcesses(rows, "4242").map((p) => p.id)).toEqual(["b"]);
     expect(filterProcesses(rows, "FEATURE-X").map((p) => p.id)).toEqual(["c"]);
   });

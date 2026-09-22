@@ -3,7 +3,6 @@ import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import {
   ArrowSquareOut,
   Pulse,
-  Sparkle,
   StopCircle,
   TerminalWindow,
   TreeStructure,
@@ -26,14 +25,12 @@ import { openProcessesTab } from "./openProcessesTab";
 import styles from "./ProcessPopover.module.css";
 
 const KIND_ICON: Record<ManagedProcessKind, Icon> = {
-  agent: Sparkle,
   terminal: TerminalWindow,
   languageServer: TreeStructure,
   hook: Wrench,
 };
 
 const KIND_COLOR: Record<ManagedProcessKind, string> = {
-  agent: "var(--accent)",
   terminal: "var(--green)",
   languageServer: "var(--blue)",
   hook: "var(--orange)",
@@ -126,11 +123,7 @@ export function ProcessPopover() {
                       type="button"
                       className={`${styles.action} ${styles.kill}`}
                       disabled={killing.includes(key)}
-                      title={
-                        process.kind === "agent"
-                          ? "Stop this agent's current turn"
-                          : `Kill ${process.label}`
-                      }
+                      title={`Kill ${process.label}`}
                       aria-label={`Kill ${process.label}`}
                       onClick={() => void kill(process)}
                     >

@@ -1,4 +1,5 @@
-import { CODE_FONT_DEFAULT } from "./codeFonts";
+import { CODE_FONT_DEFAULT, buildCodeFontFamily } from "./codeFonts";
+import { detectPlatform } from "./platform";
 
 export const TERMINAL_FONT_SIZE_MIN = 9;
 export const TERMINAL_FONT_SIZE_MAX = 24;
@@ -22,6 +23,37 @@ export const TERMINAL_SCROLLBACK_STEP = 500;
 export const TERMINAL_SCROLLBACK_DEFAULT = 2000;
 
 export const TERMINAL_FONT_FAMILY_DEFAULT = CODE_FONT_DEFAULT;
+
+/** Sentinel meaning "whatever monospace font the host OS's own terminal
+ * would use" — the native-feeling option, rather than one of Maestro's
+ * bundled fonts. `resolveTerminalFontFamily` expands it to the per-OS
+ * stack a native terminal falls back to. */
+export const TERMINAL_FONT_SYSTEM = "__system__";
+
+/** The fallback stack each platform's own terminal app reaches for when the
+ * user hasn't configured a font — so picking "System default" renders like
+ * the terminal the user already knows. */
+function systemTerminalFontStack(): string {
+  switch (detectPlatform()) {
+    case "macos":
+      return '"SF Mono", ui-monospace, Menlo, Monaco, "Cascadia Mono", monospace';
+    case "windows":
+      return '"Cascadia Mono", Consolas, "Courier New", ui-monospace, monospace';
+    case "linux":
+      return '"DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono", "Ubuntu Mono", ui-monospace, monospace';
+    default:
+      return "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+  }
+}
+
+/** Expands a stored terminal font preference into an xterm.js font string.
+ * xterm measures glyphs against a canvas context, so like Monaco it can't
+ * resolve CSS custom properties — hence the literal stacks. */
+export function resolveTerminalFontFamily(pref: string): string {
+  if (pref === TERMINAL_FONT_SYSTEM) return systemTerminalFontStack();
+  return buildCodeFontFamily(pref);
+}
+
 export type TerminalCursorStyle = "block" | "underline" | "bar";
 export const TERMINAL_CURSOR_STYLE_DEFAULT: TerminalCursorStyle = "block";
 

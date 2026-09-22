@@ -3,13 +3,13 @@ import { relayClient } from "../api/client";
 import { openStream } from "../api/stream";
 import type { ManagedProcess } from "../api/types";
 
-/** The tab dock's contents — every live agent/terminal session across
- * every worktree, polled globally (not just something the user explicitly
- * opened from mobile) so a session started on the desktop, or on another
- * paired device, shows up here on its own within one poll tick. This
- * replaces an earlier design where the dock only held sessions mobile
- * itself had opened — the desktop and mobile must show the same set of
- * "open" sessions to actually be in sync. */
+/** The tab dock's contents — every live terminal session across every
+ * worktree, polled globally (not just something the user explicitly opened
+ * from mobile) so a session started on the desktop, or on another paired
+ * device, shows up here on its own within one poll tick. This replaces an
+ * earlier design where the dock only held sessions mobile itself had opened
+ * — the desktop and mobile must show the same set of "open" sessions to
+ * actually be in sync. */
 /// The list is pushed on `/api/sessions/stream` the moment anything about
 /// it changes, so this poll is now only a reconcile — it exists to heal a
 /// client whose socket died without its `onclose` firing, not to deliver

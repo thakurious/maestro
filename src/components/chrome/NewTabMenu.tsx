@@ -1,80 +1,16 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import {
-  FolderOpen,
-  NotePencil,
-  Plus,
-  Pulse,
-  Sparkle,
-  TerminalWindow,
-  WarningCircle,
-} from "@phosphor-icons/react";
+import { FolderOpen, NotePencil, Plus, Pulse, TerminalWindow } from "@phosphor-icons/react";
 import { useUiStore } from "../../state/uiStore";
 import { useTabsStore } from "../../state/tabsStore";
 import type { Tab } from "../../state/tabsStore";
 import { useActiveWorktree } from "../../state/workspaceStore";
 import { useKeybindingsStore } from "../../state/keybindingsStore";
 import { formatCombo } from "../../design/keymap";
-import { useAgentAvailabilityStore } from "../../state/agentAvailabilityStore";
-import { AGENT_DISPLAY_NAME, isReady } from "../../types/agent";
-import type { AgentKind } from "../../types/agent";
-import { AgentBrandIcon } from "../agent/AgentBrandIcon";
+import { HARNESSES, type Harness } from "../../design/harnesses";
 import { openProcessesTab } from "../processes/openProcessesTab";
 import { workspaceApi } from "../../api/workspace";
-import { Kbd, Tooltip } from "../primitives";
+import { Kbd } from "../primitives";
 import styles from "./TabStrip.module.css";
-
-interface AgentOption {
-  kind: AgentKind;
-  iconTone: "gradient" | "outline";
-  color: string;
-  subtitle: string;
-  shortcut: string;
-}
-
-const AGENT_OPTIONS: AgentOption[] = [
-  {
-    kind: "claudeCode",
-    iconTone: "gradient",
-    color: "#0a0c11",
-    subtitle: "anthropic · claude",
-    shortcut: "⌘1",
-  },
-  {
-    kind: "codex",
-    iconTone: "outline",
-    color: "var(--green)",
-    subtitle: "openai · codex",
-    shortcut: "⌘2",
-  },
-  {
-    kind: "cursorAgent",
-    iconTone: "outline",
-    color: "var(--accent-2)",
-    subtitle: "cursor · agent",
-    shortcut: "⌘3",
-  },
-  {
-    kind: "aider",
-    iconTone: "outline",
-    color: "var(--yellow, var(--accent-2))",
-    // Aider is the only wrapped CLI with no model of its own — which
-    // provider it talks to is the user's choice, so the subtitle names the
-    // arrangement rather than a vendor.
-    subtitle: "bring your own model",
-    shortcut: "⌘4",
-  },
-  {
-    kind: "openCode",
-    iconTone: "outline",
-    color: "var(--accent-2)",
-    // Same arrangement as Aider, different store: providers live in
-    // opencode's own credential store, managed on its settings card.
-    subtitle: "bring your own provider",
-    // No keyboard shortcut exists for a fifth agent yet; an empty string
-    // renders nothing rather than a fake binding (V1_SCOPE §6).
-    shortcut: "",
-  },
-];
 
 /** The `+` at the end of a pane's tab strip. Takes the pane it belongs to
  * so a new tab opens *there* rather than in whichever pane happened to
@@ -86,19 +22,20 @@ export function NewTabMenu({ paneId }: { paneId: string }) {
   const setOpen = (next: boolean) => setOpenPaneId(next ? paneId : null);
   const openTabInPane = useTabsStore((s) => s.openTabInPane);
   const activeWorktree = useActiveWorktree();
-  const statusByKind = useAgentAvailabilityStore((s) => s.statusByKind);
-  const openSettings = useUiStore((s) => s.openSettings);
   const terminalCombo = useKeybindingsStore((s) => s.comboFor("terminal.new"));
 
-  function startAgentTab(kind: AgentKind) {
+  /** Harnesses are plain CLI programs, so a harness tab is just a terminal
+   * tab whose login shell immediately runs the harness command. Maestro
+   * doesn't detect, authenticate, or parse them — the harness does all of
+   * that itself inside the terminal. */
+  function startHarnessTab(harness: Harness) {
     if (!activeWorktree) return;
     const tab: Tab = {
       id: crypto.randomUUID(),
-      type: "agent",
-      title: AGENT_DISPLAY_NAME[kind],
-      agentKind: kind,
-      worktreeId: activeWorktree.id,
+      type: "terminal",
+      title: harness.label,
       worktreeRoot: activeWorktree.path,
+      initialCommand: harness.command,
     };
     openTabInPane(tab, paneId);
     setOpen(false);
@@ -148,65 +85,26 @@ export function NewTabMenu({ paneId }: { paneId: string }) {
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content className={`${styles.menu} mo-glass`} align="start" sideOffset={6}>
-          <div className={styles.sectionLabel}>Start an agent</div>
-          {AGENT_OPTIONS.map((agent) => {
-            const status = statusByKind[agent.kind];
-            const ready = !!activeWorktree && isReady(status);
-            const reason = !activeWorktree
-              ? "Open a worktree first"
-              : !status?.installed
-                ? `${AGENT_DISPLAY_NAME[agent.kind]} isn't installed`
-                : status?.authState !== "authenticated"
-                  ? (status?.authDetail ?? "Needs authentication")
-                  : undefined;
-
-            const item = (
-              <DropdownMenu.Item
-                key={agent.kind}
-                className={styles.agentItem}
-                disabled={!ready}
-                onSelect={(e) => {
-                  if (!ready) {
-                    e.preventDefault();
-                    return;
-                  }
-                  startAgentTab(agent.kind);
-                }}
+          <div className={styles.sectionLabel}>Start a harness</div>
+          {HARNESSES.map((harness) => (
+            <DropdownMenu.Item
+              key={harness.kind}
+              className={styles.agentItem}
+              disabled={!activeWorktree}
+              onSelect={() => startHarnessTab(harness)}
+            >
+              <div
+                className={styles.agentIcon}
+                style={{ background: "#0a0c11", border: "1px solid var(--border-2)" }}
               >
-                <div
-                  className={styles.agentIcon}
-                  style={
-                    agent.iconTone === "gradient"
-                      ? { background: "linear-gradient(135deg,var(--accent),var(--purple))" }
-                      : { background: "#0a0c11", border: "1px solid var(--border-2)" }
-                  }
-                >
-                  <AgentBrandIcon
-                    kind={agent.kind}
-                    size={16}
-                    color={agent.iconTone === "gradient" ? "#0a0c11" : agent.color}
-                  />
-                </div>
-                <div className={styles.agentText}>
-                  <div className={styles.agentName}>{AGENT_DISPLAY_NAME[agent.kind]}</div>
-                  <div className={styles.agentSubtitle}>{agent.subtitle}</div>
-                </div>
-                {!ready && reason ? (
-                  <WarningCircle size={13} color="var(--text-mute)" />
-                ) : agent.shortcut ? (
-                  <Kbd>{agent.shortcut}</Kbd>
-                ) : null}
-              </DropdownMenu.Item>
-            );
-
-            return reason ? (
-              <Tooltip key={agent.kind} label={reason}>
-                {item}
-              </Tooltip>
-            ) : (
-              item
-            );
-          })}
+                <harness.Icon size={16} color={harness.color} />
+              </div>
+              <div className={styles.agentText}>
+                <div className={styles.agentName}>{harness.label}</div>
+                <div className={styles.agentSubtitle}>{harness.subtitle}</div>
+              </div>
+            </DropdownMenu.Item>
+          ))}
 
           <div className={styles.menuDivider} />
           <DropdownMenu.Item
@@ -253,12 +151,6 @@ export function NewTabMenu({ paneId }: { paneId: string }) {
           >
             <Pulse size={17} color="var(--purple)" />
             <span style={{ fontSize: "var(--text-sm)" }}>Process Manager</span>
-          </DropdownMenu.Item>
-
-          <div className={styles.menuDivider} />
-          <DropdownMenu.Item className={styles.terminalItem} onSelect={() => openSettings()}>
-            <Sparkle size={15} color="var(--text-dim)" />
-            <span style={{ fontSize: "var(--text-sm)" }}>Agents &amp; CLI settings…</span>
           </DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>

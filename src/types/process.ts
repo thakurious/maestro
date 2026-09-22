@@ -1,15 +1,11 @@
 /** Mirrors `src-tauri/src/processes.rs` — the Process Manager's view of
  * every OS process Maestro spawned (docs/V2_ROADMAP.md Phase 15). */
 
-import type { AgentKind } from "./agent";
+export type ManagedProcessKind = "terminal" | "languageServer" | "hook";
 
-export type ManagedProcessKind = "agent" | "terminal" | "languageServer" | "hook";
-
-/** `idle` is an agent tab with no turn in flight: the run exists, the tab
- * exists, but there is no child process — which is why nothing is
- * killable in that state. `exited` means the pid is gone but Maestro's
- * own bookkeeping hasn't caught up yet. */
-export type ManagedProcessStatus = "running" | "idle" | "exited";
+/** `exited` means the pid is gone but Maestro's own bookkeeping hasn't
+ * caught up yet. */
+export type ManagedProcessStatus = "running" | "exited";
 
 export interface ManagedProcess {
   id: string;
@@ -18,7 +14,7 @@ export interface ManagedProcess {
   detail: string | null;
   worktreeId: string | null;
   worktreeRoot: string | null;
-  /** Present only for agent/terminal processes, whose ids *are* tab ids. */
+  /** Present only for terminal processes, whose ids *are* tab ids. */
   tabId: string | null;
   pid: number | null;
   startedAtMs: number;
@@ -29,8 +25,6 @@ export interface ManagedProcess {
   memoryBytes: number;
   childProcessCount: number;
   killable: boolean;
-  /** Which CLI an agent process is — `null` for every other kind. */
-  agentKind: AgentKind | null;
 }
 
 export interface ProcessSnapshot {
@@ -44,7 +38,6 @@ export interface ProcessSnapshot {
 }
 
 export const PROCESS_KIND_LABEL: Record<ManagedProcessKind, string> = {
-  agent: "Agent",
   terminal: "Terminal",
   languageServer: "Language server",
   hook: "Hook",
@@ -52,15 +45,9 @@ export const PROCESS_KIND_LABEL: Record<ManagedProcessKind, string> = {
 
 /** Plural form for group headings and summary counts. */
 export const PROCESS_KIND_PLURAL: Record<ManagedProcessKind, string> = {
-  agent: "Agents",
   terminal: "Terminals",
   languageServer: "Language servers",
   hook: "Hooks",
 };
 
-export const PROCESS_KIND_ORDER: ManagedProcessKind[] = [
-  "agent",
-  "terminal",
-  "languageServer",
-  "hook",
-];
+export const PROCESS_KIND_ORDER: ManagedProcessKind[] = ["terminal", "languageServer", "hook"];

@@ -1,8 +1,6 @@
-//! Binds the relay's axum server and serves it until told to stop. Mirrors
-//! `agents/mcp_tools.rs::spawn_mcp_server`'s bind/serve shape — the one
-//! other place this codebase already stands up a loopback axum server —
-//! plus graceful shutdown, since unlike the MCP server this one has an
-//! explicit on/off toggle (the Settings "Enable Remote Access" switch).
+//! Binds the relay's axum server and serves it until told to stop. A
+//! loopback axum server with graceful shutdown, since it has an explicit
+//! on/off toggle (the Settings "Enable Remote Access" switch).
 
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager};

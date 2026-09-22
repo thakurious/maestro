@@ -15,7 +15,7 @@ import {
   EDITOR_FONT_SIZE_DEFAULT,
 } from "../design/editorPrefs";
 
-export type SidebarView = "explorer" | "scm" | "agentChanges" | "history" | "search" | "problems";
+export type SidebarView = "explorer" | "scm" | "history" | "search" | "problems";
 
 export const LEFT_SIDEBAR_WIDTH_DEFAULT = 16.625;
 export const RIGHT_SIDEBAR_WIDTH_DEFAULT = 19;
@@ -100,6 +100,10 @@ interface UiState {
   terminalCursorStyle: TerminalCursorStyle;
   terminalCursorBlink: boolean;
   terminalScrollback: number;
+  /** Off by default, matching VS Code and Windows Terminal. Mirrors the
+   * X11/GNOME convention when on: selecting text copies it immediately,
+   * with no Ctrl+Shift+C. See Settings → Terminal. */
+  terminalCopyOnSelect: boolean;
   /** Overrides `default_shell()` (`terminal.rs`) for every new terminal —
    * `null` keeps the auto-detected login shell, the default. Only applies
    * to shells spawned after the change; an already-open terminal keeps
@@ -136,6 +140,7 @@ interface UiState {
   setTerminalCursorStyle: (style: TerminalCursorStyle) => void;
   setTerminalCursorBlink: (enabled: boolean) => void;
   setTerminalScrollback: (lines: number) => void;
+  setTerminalCopyOnSelect: (enabled: boolean) => void;
   setTerminalShellPath: (path: string | null) => void;
   hydrate: (
     partial: Partial<
@@ -162,6 +167,7 @@ interface UiState {
         | "terminalCursorStyle"
         | "terminalCursorBlink"
         | "terminalScrollback"
+        | "terminalCopyOnSelect"
         | "terminalShellPath"
       >
     >,
@@ -197,6 +203,7 @@ export const useUiStore = create<UiState>((set) => ({
   terminalCursorStyle: TERMINAL_CURSOR_STYLE_DEFAULT,
   terminalCursorBlink: true,
   terminalScrollback: TERMINAL_SCROLLBACK_DEFAULT,
+  terminalCopyOnSelect: false,
   terminalShellPath: null,
 
   setTheme: (theme) => set({ theme }),
@@ -245,6 +252,7 @@ export const useUiStore = create<UiState>((set) => ({
   setTerminalCursorStyle: (terminalCursorStyle) => set({ terminalCursorStyle }),
   setTerminalCursorBlink: (terminalCursorBlink) => set({ terminalCursorBlink }),
   setTerminalScrollback: (terminalScrollback) => set({ terminalScrollback }),
+  setTerminalCopyOnSelect: (terminalCopyOnSelect) => set({ terminalCopyOnSelect }),
   setTerminalShellPath: (terminalShellPath) => set({ terminalShellPath }),
   hydrate: (partial) => set(partial),
 }));

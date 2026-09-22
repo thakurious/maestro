@@ -14,42 +14,36 @@ import { useTabsStore, type Tab } from "../../state/tabsStore";
 import { useOpenFilesStore } from "../../state/openFilesStore";
 import { useFileLoadStore } from "../../state/fileLoadStore";
 import { useCloseConfirmStore } from "../../state/closeConfirmStore";
-import { useAgentSessionStore } from "../../state/agentSessionStore";
 import { useTerminalSessionStore } from "../../state/terminalSessionStore";
 import { useExplorerStore } from "../../state/explorerStore";
 import { useUiStore } from "../../state/uiStore";
 import { problemSummaryForPath, useProblemsStore } from "../../state/problemsStore";
 import { useTabDragStore } from "../../state/tabDragStore";
 import { useToastStore } from "../../state/toastStore";
-import { agentsApi } from "../../api/agents";
 import { terminalApi } from "../../api/terminal";
 import { disposeEditorModel } from "../../editor/modelBridge";
 import { TAB_VISUALS } from "../../design/tabVisuals";
 import { ICON_SIZE } from "../../design/iconSize";
 import { revealInOsLabel } from "../../design/platform";
 import { NewTabMenu } from "./NewTabMenu";
-import { AgentBrandIcon } from "../agent/AgentBrandIcon";
 import { TabContextMenu } from "./TabContextMenu";
 import { registerPaneElement } from "./tabDrag";
 import { useTabDrag } from "./useTabDrag";
 import { detachTabToNewWindow } from "./satelliteWindows";
 import styles from "./TabStrip.module.css";
 
-/** Tears down the backend process behind a tab. Agent/terminal tabs own a
- * real backend process — closing the tab is the "last resort, kill it"
- * moment (docs/ARCHITECTURE.md §3.4), not just a UI-side removal.
- * Fire-and-forget: the tab disappears immediately either way, this just
- * ensures the process doesn't outlive it.
+/** Tears down the backend process behind a tab. Terminal tabs own a real
+ * PTY — closing the tab is the "last resort, kill it" moment
+ * (docs/ARCHITECTURE.md §3.4), not just a UI-side removal. Fire-and-forget:
+ * the tab disappears immediately either way, this just ensures the process
+ * doesn't outlive it.
  *
  * Module-level rather than a closure over the pane's tabs, because bulk
  * closes ("Close Others") legitimately reach tabs the pane no longer
  * holds by the time the callback runs. */
 function teardownProcess(tabId: string) {
   const tab = useTabsStore.getState().tabs.find((t) => t.id === tabId);
-  if (tab?.type === "agent") {
-    void agentsApi.killAgent(tabId);
-    useAgentSessionStore.getState().closeRun(tabId);
-  } else if (tab?.type === "terminal") {
+  if (tab?.type === "terminal") {
     void terminalApi.kill(tabId);
     useTerminalSessionStore.getState().closeSession(tabId);
   } else if (tab?.type === "file" || tab?.type === "markdown") {
@@ -292,15 +286,7 @@ function TabItem({
           tabIndex={0}
         >
           <span className={styles.tabIndicator} />
-          {tab.type === "agent" ? (
-            <AgentBrandIcon
-              kind={tab.agentKind ?? "claudeCode"}
-              size={ICON_SIZE.md}
-              color={visual.color}
-            />
-          ) : (
-            <TabIcon size={ICON_SIZE.md} color={visual.color} />
-          )}
+          <TabIcon size={ICON_SIZE.md} color={visual.color} />
           {renaming ? (
             <input
               ref={renameInputRef}

@@ -451,19 +451,6 @@ pub async fn status_map(worktree_dir: &Path) -> Result<HashMap<String, char>, St
 /// deliberately not the structured `DiffContent` used by the Monaco diff
 /// tab, since this just needs to be text a model reads, not something a
 /// UI renders.
-pub async fn staged_diff_text(dir: &Path) -> Result<String, String> {
-    run_git(dir, &["diff", "--staged"]).await
-}
-
-/// `git diff --staged --stat`'s per-file summary (path + insertion/deletion
-/// counts) — cheap to compute and gives a commit-message prompt an
-/// unambiguous list of exactly which files changed, instead of relying on
-/// the model to infer that correctly from `+++`/`---` hunk headers buried
-/// in a possibly-truncated full diff.
-pub async fn staged_diff_stat(dir: &Path) -> Result<String, String> {
-    run_git(dir, &["diff", "--staged", "--stat"]).await
-}
-
 pub async fn stage_paths(dir: &Path, rel_paths: &[String]) -> Result<(), String> {
     if rel_paths.is_empty() {
         return Ok(());

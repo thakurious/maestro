@@ -9,7 +9,6 @@ import {
   MagnifyingGlassMinus,
   MagnifyingGlassPlus,
   Palette,
-  Sparkle,
   TerminalWindow,
   TextAa,
   Code,
@@ -24,7 +23,6 @@ import { themes, THEME_LABELS } from "../../design/themes";
 import { clampZoom, ZOOM_DEFAULT, ZOOM_STEP } from "../../design/zoom";
 import { Modal, IconButton } from "../primitives";
 import { WorktreesPane } from "./WorktreesPane";
-import { AgentsPane } from "./AgentsPane";
 import { KeybindingsPane } from "./KeybindingsPane";
 import { LanguageIntelligencePane } from "./LanguageIntelligencePane";
 import { TerminalPane } from "./TerminalPane";
@@ -38,7 +36,6 @@ type Section =
   | "appearance"
   | "editor"
   | "terminal"
-  | "agents"
   | "daybook"
   | "language"
   | "worktrees"
@@ -50,7 +47,6 @@ const NAV: { id: Section; label: string; icon: Icon }[] = [
   { id: "appearance", label: "Appearance", icon: Palette },
   { id: "editor", label: "Editor", icon: TextAa },
   { id: "terminal", label: "Terminal", icon: TerminalWindow },
-  { id: "agents", label: "Agents & CLI", icon: Sparkle },
   { id: "daybook", label: "Daybook", icon: BookOpenText },
   { id: "language", label: "Language Intelligence", icon: Code },
   { id: "worktrees", label: "Worktrees", icon: GitBranch },
@@ -195,7 +191,6 @@ export function SettingsModal() {
           {section === "editor" && <EditorPane />}
           {section === "terminal" && <TerminalPane />}
           {section === "worktrees" && <WorktreesPane scope={{ kind: "global" }} />}
-          {section === "agents" && <AgentsPane />}
           {section === "daybook" && <DaybookPane />}
           {section === "language" && <LanguageIntelligencePane scope={{ kind: "global" }} />}
           {section === "keybindings" && <KeybindingsPane />}

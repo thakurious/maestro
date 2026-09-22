@@ -2,14 +2,13 @@ import { useUiStore } from "../../state/uiStore";
 import { useTabsStore } from "../../state/tabsStore";
 import { EMPTY_WORKTREES, useActiveWorktree, useWorkspaceStore } from "../../state/workspaceStore";
 import { useScmStore } from "../../state/scmStore";
-import { useReadyAgentKinds } from "../../state/agentAvailabilityStore";
 import {
   goToNextProblem,
   goToPreviousProblem,
   useHasProblems,
 } from "../../design/problemNavigation";
 import { useFocusRequestStore } from "../../state/focusRequestStore";
-import { AGENT_DISPLAY_NAME } from "../../types/agent";
+import { HARNESSES } from "../../design/harnesses";
 import { clampZoom, ZOOM_DEFAULT, ZOOM_STEP } from "../../design/zoom";
 import { THEME_LABELS } from "../../design/themes";
 import type { ThemeId } from "../../design/themes";
@@ -207,10 +206,9 @@ function useGitCommands(): Command[] {
   ];
 }
 
-function useAgentCommands(): Command[] {
+function useHarnessCommands(): Command[] {
   const activeWorktree = useActiveWorktree();
   const openTab = useTabsStore((s) => s.openTab);
-  const readyAgentKinds = useReadyAgentKinds();
   if (!activeWorktree) return [];
   const commands: Command[] = [
     {
@@ -226,33 +224,21 @@ function useAgentCommands(): Command[] {
         }),
     },
   ];
-  for (const kind of readyAgentKinds) {
+  for (const harness of HARNESSES) {
     commands.push({
-      id: `tab.agent.${kind}`,
-      label: `New ${AGENT_DISPLAY_NAME[kind]} Session`,
+      id: `tab.harness.${harness.kind}`,
+      label: `New ${harness.label} Terminal`,
       group: "tab",
       run: () =>
         openTab({
           id: crypto.randomUUID(),
-          type: "agent",
-          title: AGENT_DISPLAY_NAME[kind],
-          agentKind: kind,
-          worktreeId: activeWorktree.id,
+          type: "terminal",
+          title: harness.label,
           worktreeRoot: activeWorktree.path,
+          initialCommand: harness.command,
         }),
     });
   }
-  commands.push({
-    id: "composer.focus",
-    label: "Focus Chat Composer",
-    group: "tab",
-    run: () => {
-      const active = useTabsStore
-        .getState()
-        .tabs.find((t) => t.id === useTabsStore.getState().activeTabId);
-      if (active?.type === "agent") useFocusRequestStore.getState().requestFocus(active.id);
-    },
-  });
   return commands;
 }
 
@@ -305,7 +291,7 @@ export function useCommands(): Command[] {
     ...useLayoutCommands(),
     ...useTabCommands(),
     ...useGitCommands(),
-    ...useAgentCommands(),
+    ...useHarnessCommands(),
     ...useWorktreeCommands(),
     ...useProblemsCommands(),
   ];
