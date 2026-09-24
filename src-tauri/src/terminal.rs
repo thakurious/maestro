@@ -7,8 +7,10 @@
 
 use base64::Engine;
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
-use std::collections::VecDeque;
+use sha2::{Digest, Sha256};
+use std::collections::{HashSet, VecDeque};
 use std::io::{Read, Write};
+use std::path::PathBuf;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -367,6 +369,14 @@ pub async fn spawn_terminal(
                     // row just as surely as an explicit kill does.
                     crate::relay::notify_sessions_changed(&batch_app);
                     let code = if let Some(mut handle) = handle {
+                        // The shell is gone but its tab may still be open —
+                        // and is expected to come back on the next launch —
+                        // so persist the transcript now, while the
+                        // scrollback is still in memory. A tab that's
+                        // actually *closed* goes through `kill_terminal`,
+                        // which removes the file instead.
+                        let bytes: Vec<u8> = handle.scrollback.iter().copied().collect();
+                        write_history(&batch_app, &batch_terminal_id, &bytes);
                         tokio::task::spawn_blocking(move || {
                             handle
                                 .child
@@ -418,6 +428,128 @@ fn append_scrollback(app: &AppHandle, terminal_id: &str, bytes: &[u8]) {
     if let Some(handle) = terminals.get_mut(terminal_id) {
         handle.push_scrollback(bytes);
     }
+}
+
+/// Directory holding persisted per-terminal scrollback, under app data
+/// (`<app_data>/terminal-history/`) — one file per terminal so a terminal's
+/// contents survive an app restart. Kept out of `session.json` deliberately:
+/// a terminal's transcript is up to `SCROLLBACK_CAP_BYTES` of arbitrary
+/// bytes, and folding that into the JSON the whole tab layout is rewritten
+/// to would bloat and churn every session save.
+fn history_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("terminal-history");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir)
+}
+
+/// A terminal id is `terminal:<uuid>` today, but it's ultimately a
+/// client-minted string — hashing it to a fixed hex name means a value with
+/// path separators or `..` can never escape `history_dir`, and the name is
+/// filesystem-safe on every platform.
+fn history_file_name(terminal_id: &str) -> String {
+    use std::fmt::Write as _;
+    let digest = Sha256::digest(terminal_id.as_bytes());
+    let mut name = String::with_capacity(digest.len() * 2);
+    for byte in digest.iter() {
+        let _ = write!(name, "{byte:02x}");
+    }
+    name
+}
+
+fn history_path(app: &AppHandle, terminal_id: &str) -> Result<PathBuf, String> {
+    Ok(history_dir(app)?.join(history_file_name(terminal_id)))
+}
+
+/// Writes a terminal's scrollback to disk. Best-effort by design: failing to
+/// persist a transcript must never take down a shell or the quit path.
+fn write_history(app: &AppHandle, terminal_id: &str, bytes: &[u8]) {
+    let Ok(path) = history_path(app, terminal_id) else {
+        return;
+    };
+    let _ = std::fs::write(path, bytes);
+}
+
+/// Drops a terminal's persisted transcript — called when the tab is actually
+/// closed (`kill_terminal`), which is the one moment its history is meant to
+/// be gone for good.
+fn delete_history(app: &AppHandle, terminal_id: &str) {
+    let Ok(path) = history_path(app, terminal_id) else {
+        return;
+    };
+    let _ = std::fs::remove_file(path);
+}
+
+/// Persists every live terminal's scrollback. Called from `lib.rs`'s
+/// `ExitRequested` handler *before* `kill_all` reaps the shells, so a normal
+/// quit leaves each open terminal's contents on disk for the next launch.
+pub fn persist_all(app: &AppHandle, state: &AppState) {
+    // Snapshot under the lock, then write outside it — a quit must not hold
+    // the terminal map while doing file I/O.
+    let snapshots: Vec<(String, Vec<u8>)> = {
+        let Ok(terminals) = state.terminals.lock() else {
+            return;
+        };
+        terminals
+            .iter()
+            .map(|(terminal_id, handle)| {
+                (
+                    terminal_id.clone(),
+                    handle.scrollback.iter().copied().collect(),
+                )
+            })
+            .collect()
+    };
+    for (terminal_id, bytes) in snapshots {
+        write_history(app, &terminal_id, &bytes);
+    }
+}
+
+/// Reads a terminal's persisted transcript as base64, or `None` if it has
+/// none (a tab that's never been through a quit, or one that was closed).
+/// Base64 for the same reason `PtyEvent::Data` is: this is arbitrary terminal
+/// output, not guaranteed UTF-8.
+#[tauri::command]
+pub async fn load_terminal_history(
+    app: AppHandle,
+    terminal_id: String,
+) -> Result<Option<String>, String> {
+    let path = history_path(&app, &terminal_id)?;
+    match std::fs::read(&path) {
+        Ok(bytes) => Ok(Some(
+            base64::engine::general_purpose::STANDARD.encode(bytes),
+        )),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+/// Drops transcripts for terminals that are no longer part of the restored
+/// session. Without this, every terminal ever opened would leave its
+/// scrollback behind forever — tab ids are random, so a file is never
+/// naturally reused.
+#[tauri::command]
+pub async fn prune_terminal_history(app: AppHandle, keep: Vec<String>) -> Result<(), String> {
+    let dir = history_dir(&app)?;
+    let keep: HashSet<String> = keep.iter().map(|id| history_file_name(id)).collect();
+    let entries = match std::fs::read_dir(&dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.to_string()),
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        if !keep.contains(name) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+    Ok(())
 }
 
 /// Core of `write_terminal`, factored out so the `send_terminal_input` MCP
@@ -478,6 +610,10 @@ pub async fn kill_terminal(
     if let Some(mut handle) = handle {
         let _ = handle.child.kill();
     }
+    // Closing a terminal tab is the one moment its history is meant to be
+    // gone for good — every other teardown (shell exit, app quit) persists it
+    // so the tab can be restored with its contents.
+    delete_history(&app, &terminal_id);
     crate::relay::notify_sessions_changed(&app);
     Ok(())
 }
@@ -568,5 +704,25 @@ pub fn kill_all(state: &AppState) {
     };
     for (_, mut handle) in terminals.drain() {
         let _ = handle.child.kill();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The hashed file name is the only thing keeping a client-minted
+    /// terminal id from escaping `history_dir` — a traversal attempt must
+    /// come out as a flat, fixed-length hex string.
+    #[test]
+    fn history_file_names_are_flat_and_distinct() {
+        let name = history_file_name("terminal:../../etc/passwd");
+        assert_eq!(name.len(), 64);
+        assert!(name.chars().all(|c| c.is_ascii_hexdigit()));
+        assert!(!name.chars().any(|c| c == '/' || c == '.' || c == ':'));
+        assert_ne!(
+            history_file_name("terminal:../etc/passwd"),
+            history_file_name("terminal:../../etc/passwd"),
+        );
     }
 }

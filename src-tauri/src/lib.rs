@@ -202,6 +202,8 @@ pub fn run() {
             terminal::write_terminal,
             terminal::resize_terminal,
             terminal::kill_terminal,
+            terminal::load_terminal_history,
+            terminal::prune_terminal_history,
             terminal::open_system_terminal,
         ])
         .build(tauri::generate_context!())
@@ -215,6 +217,11 @@ pub fn run() {
             // tree would otherwise be orphaned (docs/CHECKLIST.md).
             if let tauri::RunEvent::ExitRequested { .. } = event {
                 let state = app_handle.state::<AppState>();
+                // Persist each live terminal's scrollback before the sweep
+                // below reaps its shell — that transcript is what lets a
+                // restored tab come back with its contents rather than
+                // blank.
+                terminal::persist_all(app_handle, &state);
                 terminal::kill_all(&state);
                 lsp::kill_all(&state);
             }

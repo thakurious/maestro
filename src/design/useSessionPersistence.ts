@@ -3,6 +3,8 @@ import { useWorkspaceStore } from "../state/workspaceStore";
 import { useTabsStore } from "../state/tabsStore";
 import { useSatelliteStore } from "../state/satelliteStore";
 import { restoreSatelliteWindows } from "../components/chrome/satelliteWindows";
+import { base64ToBytes, seedTerminalBuffer } from "../state/terminalSessionStore";
+import { terminalApi } from "../api/terminal";
 import { loadSessionPrefs, saveSessionPrefs } from "./persistence";
 import type { SessionPrefs } from "./persistence";
 
@@ -17,6 +19,10 @@ import type { SessionPrefs } from "./persistence";
  * `activeTabIdByWorktree` — tabs are per-worktree, see
  * `chrome/AppShell.tsx`'s `useWorktreeTabSync` for why that's not
  * optional).
+ *
+ * Terminal tabs additionally get their persisted scrollback replayed (Rust
+ * writes it on quit/shell-exit, see `terminal.rs`), so a reopened terminal
+ * comes back with its previous contents instead of blank.
  *
  * Restoring needs the *real* worktree list (to check a persisted
  * selection/tab still points at something that exists — the "deleted
@@ -35,7 +41,7 @@ export function useSessionPersistence(): void {
     if (!loaded || started.current) return;
     started.current = true;
 
-    void prefsPromise.current.then((prefs) => {
+    void prefsPromise.current.then(async (prefs) => {
       if (prefs) {
         const { worktreesByProject, selectWorktree } = useWorkspaceStore.getState();
         const allWorktrees = Object.values(worktreesByProject).flat();
@@ -59,6 +65,45 @@ export function useSessionPersistence(): void {
           if (tab.worktreeRoot && !validWorktreeRoots.has(tab.worktreeRoot)) return false;
           return true;
         });
+
+        // Detached windows are reopened with the tabs they had. The
+        // processes behind those tabs did *not* survive the quit, but their
+        // scrollback did (see the history replay below), so a satellite
+        // terminal comes back with its contents too.
+        const restorableSatellites = (prefs.satellites ?? [])
+          .map((record) => ({
+            ...record,
+            tabs: record.tabs.filter(
+              (tab) =>
+                (!tab.worktreeId || validWorktreeIds.has(tab.worktreeId)) &&
+                (!tab.worktreeRoot || validWorktreeRoots.has(tab.worktreeRoot)),
+            ),
+          }))
+          .filter((record) => record.tabs.length > 0);
+
+        // Replay each terminal's persisted scrollback into this window's
+        // replay buffer *before* the tabs hydrate and mount, so a restored
+        // terminal repaints its previous contents instead of coming back
+        // blank. Satellite tabs are included: their buffer is exported from
+        // this window's buffers when `restoreSatelliteWindows` runs below.
+        const terminalTabs = [
+          ...restorableTabs,
+          ...restorableSatellites.flatMap((record) => record.tabs),
+        ].filter((tab) => tab.type === "terminal");
+        await Promise.all(
+          terminalTabs.map(async (tab) => {
+            try {
+              const history = await terminalApi.loadHistory(tab.id);
+              if (history) seedTerminalBuffer(tab.id, base64ToBytes(history));
+            } catch {
+              // History is a nicety — a failed read just means the terminal
+              // comes back blank, exactly as it did before this existed.
+            }
+          }),
+        );
+        // Drop transcripts for terminals this session no longer contains.
+        void terminalApi.pruneHistory(terminalTabs.map((tab) => tab.id)).catch(() => {});
+
         if (restorableTabs.length > 0) {
           const restoredIds = new Set(restorableTabs.map((t) => t.id));
           const activeTabIdByWorktree = Object.fromEntries(
@@ -81,20 +126,8 @@ export function useSessionPersistence(): void {
           });
         }
 
-        // Detached windows are reopened with the tabs they had. The
-        // processes behind those tabs did *not* survive the quit (they're
-        // killed on `ExitRequested`, docs/CHECKLIST.md), so this restores
-        // the layout, exactly as restoring a main-window terminal tab does.
-        const restorableSatellites = (prefs.satellites ?? [])
-          .map((record) => ({
-            ...record,
-            tabs: record.tabs.filter(
-              (tab) =>
-                (!tab.worktreeId || validWorktreeIds.has(tab.worktreeId)) &&
-                (!tab.worktreeRoot || validWorktreeRoots.has(tab.worktreeRoot)),
-            ),
-          }))
-          .filter((record) => record.tabs.length > 0);
+        // Detached windows are reopened with the tabs they had — see the
+        // `restorableSatellites`/history replay above.
         if (restorableSatellites.length > 0) {
           void restoreSatelliteWindows(restorableSatellites);
         }

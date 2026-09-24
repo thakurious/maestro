@@ -23,6 +23,14 @@ export const terminalApi = {
   resize: (terminalId: string, rows: number, cols: number) =>
     invoke<void>("resize_terminal", { terminalId, rows, cols }),
   kill: (terminalId: string) => invoke<void>("kill_terminal", { terminalId }),
+  /** A terminal's persisted scrollback (base64), replayed on restore so a
+   * reopened tab shows its previous contents instead of coming back blank.
+   * `null` when there's nothing saved for this id. */
+  loadHistory: (terminalId: string) =>
+    invoke<string | null>("load_terminal_history", { terminalId }),
+  /** Drops saved transcripts for terminals not in `keep` — see
+   * `prune_terminal_history`. */
+  pruneHistory: (keep: string[]) => invoke<void>("prune_terminal_history", { keep }),
   /** Launches the OS's default terminal app at `path` — a fully
    * independent process Maestro doesn't manage or track, unlike every
    * other command here. */
