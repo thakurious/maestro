@@ -178,6 +178,27 @@ export function TerminalTab({ tab, active }: { tab: Tab; active: boolean }) {
     // SIGINT otherwise. Ctrl/Cmd+F opens the search bar below instead of
     // reaching the shell.
     term.attachCustomKeyEventHandler((event) => {
+      // Shift+Enter inserts a newline instead of submitting. xterm.js 6.0.0
+      // has no Kitty keyboard protocol support, so it cannot tell
+      // Shift+Enter from Enter — both would emit `\r` and the harness would
+      // submit. Every harness Maestro ships (Claude Code, opencode,
+      // oh-my-pi) also binds Ctrl+J — a bare line feed — to "newline", so
+      // that's what this sends: it inserts a line break in all of them, and
+      // in a plain shell readline treats LF exactly as it treats `\r`
+      // (accept-line), so nothing regresses there either. Returning false
+      // on *both* keydown and keypress stops xterm from emitting its own
+      // `\r`; the write itself happens once, on keydown.
+      if (
+        event.key === "Enter" &&
+        event.shiftKey &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        !event.metaKey
+      ) {
+        if (event.type === "keydown") void terminalApi.write(tab.id, "\n");
+        return false;
+      }
+
       if (event.type !== "keydown") return true;
       const mac = isMac();
       const key = event.key.toLowerCase();
